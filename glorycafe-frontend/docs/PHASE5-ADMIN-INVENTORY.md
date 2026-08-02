@@ -34,7 +34,7 @@ frontend más cableado al router/nav.
 
 ### `Modal` — base reutilizable
 
-[`components/admin/Modal.tsx`](../glory-cafe-web/src/components/admin/Modal.tsx)
+[`components/admin/Modal.tsx`](../src/components/admin/Modal.tsx)
 es un wrapper liviano sobre `createPortal`:
 
 - **Cierra con Escape** y con clic en backdrop.
@@ -47,7 +47,7 @@ para mejorar accesibilidad (focus trap, etc.) cuando llegue.
 
 ### `AdminProductForm`
 
-[`components/admin/AdminProductForm.tsx`](../glory-cafe-web/src/components/admin/AdminProductForm.tsx)
+[`components/admin/AdminProductForm.tsx`](../src/components/admin/AdminProductForm.tsx)
 es el form de create/edit. Detalles:
 
 - **`mode = product === null ? "create" : "edit"`** — sin prop
@@ -65,7 +65,7 @@ es el form de create/edit. Detalles:
 
 ### `AdminProducts`
 
-[`pages/admin/AdminProducts.tsx`](../glory-cafe-web/src/pages/admin/AdminProducts.tsx):
+[`pages/admin/AdminProducts.tsx`](../src/pages/admin/AdminProducts.tsx):
 
 - Lista agrupada por categoría con thumbnail, precio, switch de
   disponibilidad (verde/gris), botón Edit y botón Delete.
@@ -83,7 +83,7 @@ es el form de create/edit. Detalles:
 
 ### `AdminCategories`
 
-[`pages/admin/AdminCategories.tsx`](../glory-cafe-web/src/pages/admin/AdminCategories.tsx):
+[`pages/admin/AdminCategories.tsx`](../src/pages/admin/AdminCategories.tsx):
 
 - Lista ordenada por `displayOrder`. Edit y delete con el mismo
   patrón. El form es lo bastante chiquito para vivir en el mismo
@@ -95,7 +95,7 @@ es el form de create/edit. Detalles:
 
 ## 2. Cableado
 
-[`AppRouter.tsx`](../glory-cafe-web/src/routes/AppRouter.tsx) tiene
+[`AppRouter.tsx`](../src/routes/AppRouter.tsx) tiene
 dos rutas nuevas dentro del `RequireAuth + AdminLayout`:
 
 ```tsx
@@ -103,7 +103,7 @@ dos rutas nuevas dentro del `RequireAuth + AdminLayout`:
 <Route path="categories" element={<AdminCategories />} />
 ```
 
-[`AdminLayout`](../glory-cafe-web/src/components/admin/AdminLayout.tsx)
+[`AdminLayout`](../src/components/admin/AdminLayout.tsx)
 ahora tiene un `NavLink` "Products" al lado de "Orders". "Categories"
 queda como link secundario desde la página de productos — es un menú
 de configuración, no un destino diario.

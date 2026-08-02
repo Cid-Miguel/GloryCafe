@@ -45,7 +45,7 @@ el `MAX` lo refleja — la próxima orden lee `MAX = 41` y reutiliza el
 42 limpiamente.
 
 Para evitar que dos inserciones concurrentes lean el mismo `MAX = 41`
-y ambas escriban 42, el [allocator](../GloryCafeAPI/src/GloryCafe.Infrastructure/Persistence/PostgresOrderNumberAllocator.cs)
+y ambas escriban 42, el [allocator](../src/GloryCafe.Infrastructure/Persistence/PostgresOrderNumberAllocator.cs)
 acquire un advisory lock por día antes de leer:
 
 ```csharp
@@ -73,7 +73,7 @@ return (current ?? 0) + 1;
 
 ## 2. La transacción en el handler
 
-[`CreateOrderCommandHandler`](../GloryCafeAPI/src/GloryCafe.Application/Orders/Commands/CreateOrder/CreateOrderCommandHandler.cs)
+[`CreateOrderCommandHandler`](../src/GloryCafe.Application/Orders/Commands/CreateOrder/CreateOrderCommandHandler.cs)
 ahora envuelve la inserción en un `IExecutionStrategy` para retries
 en errores transitorios de conexión, y dentro abre una transacción
 explícita:
@@ -116,7 +116,7 @@ base de datos vacía funciona; para una con órdenes ya insertadas, el
 índice único explota porque todas comparten `(0001-01-01, 0)`.
 
 Por eso la
-[migración](../GloryCafeAPI/src/GloryCafe.Infrastructure/Persistence/Migrations/20260430082353_AddDailyOrderNumber.cs)
+[migración](../src/GloryCafe.Infrastructure/Persistence/Migrations/20260430082353_AddDailyOrderNumber.cs)
 está reescrita a mano:
 
 1. Agrega columnas como `NULL`.
@@ -142,7 +142,7 @@ public interface IClock
 ```
 
 Implementación en
-[`SystemClock`](../GloryCafeAPI/src/GloryCafe.Infrastructure/Common/SystemClock.cs)
+[`SystemClock`](../src/GloryCafe.Infrastructure/Common/SystemClock.cs)
 con `TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")`.
 
 > **Por qué no usar `DateTime.Now` directo**: en producción el server

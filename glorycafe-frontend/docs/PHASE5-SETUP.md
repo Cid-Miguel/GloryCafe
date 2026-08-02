@@ -1,5 +1,10 @@
 # Fase 5 — Setup del frontend (slice 1)
 
+> **Nota (post-consolidación):** la carpeta del frontend referenciada aquí
+> como `glory-cafe-web/` fue renombrada a `glorycafe-frontend/` al
+> consolidar el proyecto en un monorepo único. El contenido histórico se
+> conserva tal cual.
+
 Esta slice arranca el frontend de Glory Cafe: scaffold de Vite + React +
 TypeScript, Tailwind v4, las librerías clave de runtime y un health
 check que confirma que el frontend habla bien con la API.

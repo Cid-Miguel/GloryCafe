@@ -1,5 +1,10 @@
 # Glory Cafe — Phase 2: Domain entities and first migration
 
+> **Note (post-consolidation):** the backend folder referenced below as
+> `GloryCafeAPI/` was later renamed to `glorycafe-api/` when the project
+> was consolidated into a single monorepo. Historical content below is
+> preserved as-is.
+
 This document explains, step by step, **every command, every file and every decision** for Phase 2. Same structure and depth as [`SETUP.md`](SETUP.md). You should be able to delete the `Domain/Entities`, `Infrastructure/Persistence/Configurations`, the migration files, and the database, and recreate everything from scratch using only this file.
 
 ---

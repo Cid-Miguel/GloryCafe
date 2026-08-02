@@ -29,7 +29,7 @@ herramienta de empleados, no parte del branding.
 
 ## 1. Brand tokens (Tailwind v4 `@theme`)
 
-[`src/index.css`](../glory-cafe-web/src/index.css) declara los
+[`src/index.css`](../src/index.css) declara los
 tokens como CSS custom properties dentro de `@theme`. Tailwind v4
 las convierte automáticamente en utility classes.
 
@@ -180,7 +180,7 @@ Los archivos en `public/` se sirven tal cual desde la raíz. Para
 reemplazar el logo:
 
 ```
-glory-cafe-web/public/logocafe.jpg
+glorycafe-frontend/public/logocafe.jpg
 ```
 
 JPG funciona pero **SVG sería mejor** a tamaños grandes (Home

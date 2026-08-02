@@ -4,8 +4,8 @@ Backend for **Glory Cafe** (Brisbane, QLD) — online ordering, admin
 panel, real-time order notifications. ASP.NET Core 9 with Clean
 Architecture (Domain / Application / Infrastructure / API).
 
-The web client lives in a separate repo:
-[glorycafe-frontend](https://github.com/Cid-Miguel/glorycafe-frontend).
+The web client lives alongside this API in the same monorepo, under
+[`../glorycafe-frontend`](../glorycafe-frontend).
 
 ## Stack
 
@@ -79,8 +79,8 @@ or `appsettings.Production.json` (that file is gitignored on purpose).
 
 ## Branching
 
-- `main` — stable
-- `develop` — active development
+- `main` — the only branch in the consolidated monorepo; no `develop`
+  branch currently exists.
 
 ## Documentation
 

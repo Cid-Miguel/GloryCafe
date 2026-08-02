@@ -15,16 +15,16 @@ Online ordering and admin platform for **Glory Cafe** (Brisbane, QLD).
 
 ```
 GloryCafe/
-├── GloryCafeAPI/        Backend solution (.NET)
+├── glorycafe-api/       Backend solution (.NET)
 │   ├── src/
 │   │   ├── GloryCafe.Domain/
 │   │   ├── GloryCafe.Application/
 │   │   ├── GloryCafe.Infrastructure/
 │   │   └── GloryCafe.API/
-│   └── tests/
-├── glory-cafe-web/      Frontend (React + Vite)
-├── docs/                Setup and architecture notes
-│   └── SETUP.md
+│   └── docs/            Backend phase docs (SETUP.md, PHASE2.md, ...)
+├── glorycafe-frontend/  Frontend (React + Vite)
+│   └── docs/            Frontend phase docs (PHASE5-SETUP.md, ...)
+├── docs/                Root docs: AI team workflow, task briefs
 ├── .gitignore
 └── README.md
 ```

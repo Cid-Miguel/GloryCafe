@@ -68,13 +68,13 @@ Never commit, push, delete data, reset databases or apply destructive migrations
 unless explicitly instructed.
 
 ## Verification
-Backend, from `GloryCafeAPI/`:
+Backend, from `glorycafe-api/`:
 ```bash
 dotnet restore
 dotnet build
 dotnet test
 ```
-Frontend, from `glory-cafe-web/`:
+Frontend, from `glorycafe-frontend/`:
 ```bash
 npm ci
 npm run lint

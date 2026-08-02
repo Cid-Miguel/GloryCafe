@@ -1,5 +1,13 @@
 # Glory Cafe — Setup Documentation
 
+> **Note (post-consolidation):** this document narrates Phase 1 as it
+> happened. The backend folder was later renamed from `GloryCafeAPI/` to
+> `glorycafe-api/`, and the frontend folder from `glory-cafe-web/` to
+> `glorycafe-frontend/`, when the project was consolidated into a single
+> monorepo. The .NET SDK patch version below (9.0.313) reflects what was
+> installed at the time; the repo itself only pins `net9.0` in each
+> `.csproj` (no `global.json`). Historical content below is preserved as-is.
+
 This document explains, step by step, **every command, every file and every decision** taken to set up the Glory Cafe project. It is meant as a learning reference: you should be able to delete the whole `GloryCafe/` folder and recreate it from scratch using only this file.
 
 ---

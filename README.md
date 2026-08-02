@@ -8,8 +8,8 @@ Expected layout:
 GloryCafe/
 ├── AGENTS.md
 ├── CLAUDE.md
-├── GloryCafeAPI/
-├── glory-cafe-web/
+├── glorycafe-api/
+├── glorycafe-frontend/
 └── docs/
     ├── AI-TEAM-WORKFLOW.md
     └── tasks/
