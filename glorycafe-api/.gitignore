@@ -1,0 +1,54 @@
+# ── .NET build output ──────────────────────────────────────────────
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+out/
+*.dll
+*.pdb
+*.exe
+*.cache
+
+# ── User-specific files ────────────────────────────────────────────
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# ── Visual Studio / Rider / VS Code ────────────────────────────────
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# ── Local secrets — NEVER commit ───────────────────────────────────
+# Note: appsettings.Development.json IS committed now — it only holds
+# non-sensitive dev overrides (Issuer/Audience suffixes). Real secrets
+# (DB password, JWT signing key, seed admin password) live in .NET
+# User Secrets in dev and environment variables in prod.
+appsettings.Production.json
+appsettings.Local.json
+*.pfx
+*.key
+
+# ── Test results / coverage ────────────────────────────────────────
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# ── ReSharper / dotCover ───────────────────────────────────────────
+_ReSharper*/
+*.[Rr]e[Ss]harper
+
+# ── OS noise ───────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Logs ───────────────────────────────────────────────────────────
+*.log
+
+# ── EF Core local files ────────────────────────────────────────────
+*.sqlite
+*.db
