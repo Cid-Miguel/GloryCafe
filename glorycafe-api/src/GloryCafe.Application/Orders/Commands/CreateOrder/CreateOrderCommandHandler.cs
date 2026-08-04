@@ -1,5 +1,4 @@
 using GloryCafe.Application.Common.Email;
-using GloryCafe.Application.Common.Exceptions;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.Application.Common.Notifications;
 using GloryCafe.Domain.Entities;
@@ -44,9 +43,11 @@ public class CreateOrderCommandHandler
         CreateOrderCommand request,
         CancellationToken cancellationToken)
     {
-        var products = await LoadAndValidateProductsAsync(request, cancellationToken);
+        var products = await LoadProductsAsync(request, cancellationToken);
 
-        var order = await PersistOrderAsync(request, products, cancellationToken);
+        var pricedOrder = OrderPricing.Calculate(request.Items, products);
+
+        var order = await PersistOrderAsync(request, pricedOrder, cancellationToken);
 
         await _notifications.NotifyOrderCreatedAsync(
             new OrderCreatedNotification(
@@ -95,7 +96,7 @@ public class CreateOrderCommandHandler
         }
     }
 
-    private async Task<IReadOnlyDictionary<int, Product>> LoadAndValidateProductsAsync(
+    private async Task<IReadOnlyDictionary<int, Product>> LoadProductsAsync(
         CreateOrderCommand request,
         CancellationToken cancellationToken)
     {
@@ -104,36 +105,14 @@ public class CreateOrderCommandHandler
             .Distinct()
             .ToList();
 
-        var products = await _db.Products
+        return await _db.Products
             .Where(p => requestedIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, cancellationToken);
-
-        var missing = requestedIds.Where(id => !products.ContainsKey(id)).ToList();
-        if (missing.Count > 0)
-        {
-            throw new NotFoundException(nameof(Product), string.Join(",", missing));
-        }
-
-        var unavailable = products.Values
-            .Where(p => !p.IsAvailable)
-            .Select(p => p.Name)
-            .ToList();
-
-        if (unavailable.Count > 0)
-        {
-            var errors = new Dictionary<string, string[]>
-            {
-                ["Items"] = unavailable.Select(name => $"Product '{name}' is not available.").ToArray(),
-            };
-            throw new ValidationException(errors);
-        }
-
-        return products;
     }
 
     private async Task<Order> PersistOrderAsync(
         CreateOrderCommand request,
-        IReadOnlyDictionary<int, Product> products,
+        PricedOrder pricedOrder,
         CancellationToken cancellationToken)
     {
         // The execution strategy retries on transient connection errors. The
@@ -149,7 +128,7 @@ public class CreateOrderCommandHandler
             var orderDate = _clock.TodayInBusinessTimeZone;
             var dailyNumber = await _orderNumbers.AllocateAsync(orderDate, cancellationToken);
 
-            var order = BuildOrder(request, products, orderDate, dailyNumber);
+            var order = BuildOrder(request, pricedOrder, orderDate, dailyNumber);
 
             _db.Orders.Add(order);
             await _db.SaveChangesAsync(cancellationToken);
@@ -161,7 +140,7 @@ public class CreateOrderCommandHandler
 
     private Order BuildOrder(
         CreateOrderCommand request,
-        IReadOnlyDictionary<int, Product> products,
+        PricedOrder pricedOrder,
         DateOnly orderDate,
         int dailyNumber)
     {
@@ -178,29 +157,21 @@ public class CreateOrderCommandHandler
             OrderDate = orderDate,
             DailyOrderNumber = dailyNumber,
             CreatedAt = createdAt,
+            TotalAmount = pricedOrder.Total,
         };
 
-        var consolidated = request.Items
-            .GroupBy(i => i.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) });
-
-        decimal total = 0m;
-        foreach (var line in consolidated)
+        foreach (var line in pricedOrder.Lines)
         {
-            var product = products[line.ProductId];
-            total += product.Price * line.Quantity;
-
             order.Items.Add(new OrderItem
             {
-                ProductId = product.Id,
-                ProductNameSnapshot = product.Name,
-                UnitPrice = product.Price,
+                ProductId = line.ProductId,
+                ProductNameSnapshot = line.ProductNameSnapshot,
+                UnitPrice = line.UnitPrice,
                 Quantity = line.Quantity,
                 CreatedAt = createdAt,
             });
         }
 
-        order.TotalAmount = total;
         return order;
     }
 
