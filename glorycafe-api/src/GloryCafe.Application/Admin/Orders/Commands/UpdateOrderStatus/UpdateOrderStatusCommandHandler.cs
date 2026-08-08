@@ -1,20 +1,12 @@
 using GloryCafe.Application.Common.Exceptions;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.Domain.Entities;
-using GloryCafe.Domain.Enums;
 using MediatR;
 
 namespace GloryCafe.Application.Admin.Orders.Commands.UpdateOrderStatus;
 
 public class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOrderStatusCommand>
 {
-    private static readonly Dictionary<OrderStatus, OrderStatus> AllowedTransitions = new()
-    {
-        [OrderStatus.Pending]   = OrderStatus.Preparing,
-        [OrderStatus.Preparing] = OrderStatus.Ready,
-        [OrderStatus.Ready]     = OrderStatus.Completed
-    };
-
     private readonly IApplicationDbContext _db;
 
     public UpdateOrderStatusCommandHandler(IApplicationDbContext db)
@@ -28,13 +20,17 @@ public class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOrderStatus
         if (order is null)
             throw new NotFoundException(nameof(Order), request.Id);
 
-        if (!AllowedTransitions.TryGetValue(order.Status, out var allowedNext) || allowedNext != request.NewStatus)
+        // The lifecycle itself lives on the entity now; this handler only
+        // translates a domain rule into the transport's vocabulary.
+        try
         {
-            throw new ConflictException(
-                $"Cannot transition order {order.Id} from {order.Status} to {request.NewStatus}.");
+            order.TransitionTo(request.NewStatus);
+        }
+        catch (InvalidOrderTransitionException ex)
+        {
+            throw new ConflictException(ex.Message);
         }
 
-        order.Status = request.NewStatus;
         await _db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -8,6 +9,7 @@ using GloryCafe.Application;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.Infrastructure;
 using GloryCafe.Infrastructure.Auth;
+using GloryCafe.Infrastructure.Persistence;
 using GloryCafe.Infrastructure.Persistence.Seeding;
 using GloryCafe.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -85,9 +87,55 @@ static RateLimitPartition<string> FixedWindowPerIp(HttpContext httpContext, int 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
+// Behind a proxy, RemoteIpAddress is the proxy unless the forwarded
+// headers are processed — and they are only processed when the immediate
+// peer is a known proxy. The defaults trust loopback only, so on any real
+// host every request shared ONE rate-limit partition: login became 5/min
+// for the entire internet. (GC-007 · S3)
+//
+// The common fix is to clear KnownProxies and KnownNetworks, which trusts
+// X-Forwarded-For from ANY peer. That is not a fix, it is the same bug
+// pointed the other way: anyone who can reach the app without going
+// through the proxy then chooses their own client IP, and the rate limits
+// this is meant to restore become trivially evadable.
+//
+// So the trusted set is configuration, and it defaults to EMPTY, which
+// keeps the framework's own loopback-only behaviour — safe everywhere,
+// correct in development, and deliberately not yet correct behind a
+// proxy. Populate KnownProxies/KnownNetworks with the platform's actual
+// front-end range at deploy time.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+    // One hop: exactly one proxy sits in front of the app. Without this
+    // a client can prepend entries to X-Forwarded-For and have them
+    // walked as if they came from further upstream.
+    options.ForwardLimit = 1;
+
+    var trustedProxies = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+    var trustedNetworks = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+
+    if (trustedProxies.Length > 0 || trustedNetworks.Length > 0)
+    {
+        options.KnownProxies.Clear();
+        options.KnownNetworks.Clear();
+
+        foreach (var proxy in trustedProxies)
+            options.KnownProxies.Add(IPAddress.Parse(proxy));
+
+        foreach (var network in trustedNetworks)
+        {
+            // Fully qualified: System.Net has its own IPNetwork, and the
+            // one KnownNetworks wants is the HttpOverrides type.
+            var parts = network.Split('/');
+            options.KnownNetworks.Add(
+                new Microsoft.AspNetCore.HttpOverrides.IPNetwork(
+                    IPAddress.Parse(parts[0]), int.Parse(parts[1])));
+        }
+    }
 });
 
 builder.Services.AddHsts(options =>
@@ -154,6 +202,13 @@ builder.Services.AddOpenApi();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
+// The platform routes traffic on this. It checks the database because an
+// instance that cannot reach PostgreSQL serves 500s for every order —
+// "the process is alive" is not the question worth answering.
+// (GC-007 · I1)
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ApplicationDbContext>("database");
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
@@ -215,6 +270,13 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<OrdersHub>(OrdersHub.Path);
+
+// Anonymous and exempt from the global rate limiter: the platform polls
+// it every few seconds, and throttling it would take the instance out of
+// rotation for being healthy too often. It returns only "Healthy" or
+// "Unhealthy" — never the exception detail, which would tell an
+// anonymous caller about the database.
+app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();
 

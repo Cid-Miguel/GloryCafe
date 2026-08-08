@@ -92,23 +92,26 @@ middleware confíe en la cabecera **venga de donde venga**: cualquiera que alcan
 pasar por el proxy puede falsificar su IP, envenenar los logs y evadir el rate limiting — que es
 exactamente lo contrario de lo que este hallazgo pretende arreglar.
 
-Al implementar, decidir contra la documentación vigente de Fly entre:
+**Resuelto en 1C con la opción 1**, y con el conjunto de confianza en configuración:
+`ForwardLimit = 1` fijo, más `ForwardedHeaders:KnownProxies` y `ForwardedHeaders:KnownNetworks`
+que por defecto están **vacíos**. Vacío conserva el comportamiento del framework (confiar solo
+en loopback): seguro en cualquier sitio, correcto en desarrollo y deliberadamente **todavía no
+correcto detrás de un proxy**.
 
-1. `ForwardLimit = 1` con `KnownNetworks` poblado con el rango real del proxy de la plataforma.
-2. Particionar el rate limiter directamente por la cabecera de IP de cliente que el proxy
-   **sobrescribe** (y que por tanto el cliente no puede falsificar), evitando del todo la maquinaria
-   de `ForwardedHeaders` para ese propósito.
-3. Limpiar ambos, solo si se confirma que la aplicación no es alcanzable públicamente sin pasar
-   por el proxy — y dejando escrito en el código *por qué* eso es cierto.
+### ⚠️ S3 sigue ABIERTO — acción requerida en el despliegue
 
-**Esto no se puede validar en local: hace falta estar detrás del proxy real.** Por eso la
-validación es una compuerta de la Fase 2, con dos pruebas concretas:
+El código está escrito; el hallazgo **no está cerrado**. Con la configuración vacía que se
+entrega, detrás de Fly el rate limiter sigue metiendo todo el tráfico en un solo cubo. Para
+cerrarlo hacen falta dos cosas, ambas en la Fase 2:
 
-- Enviar `X-Forwarded-For: 1.2.3.4` falsificado y confirmar que la partición del rate limiter
-  **no cambia**.
-- Golpear el endpoint de login desde dos redes distintas y confirmar que reciben cubos separados.
+1. **Poblar** `ForwardedHeaders:KnownProxies` o `KnownNetworks` con el rango real del
+   front-end de la plataforma. Va al RUNBOOK.
+2. **Verificar** con dos pruebas contra el despliegue real:
+   - enviar `X-Forwarded-For: 1.2.3.4` falsificado y confirmar que la partición del rate
+     limiter **no cambia**;
+   - golpear el login desde dos redes distintas y confirmar que reciben cubos separados.
 
-Hasta que esas dos pruebas pasen, S3 se considera abierto aunque el código esté escrito.
+Hasta que esas dos pruebas pasen, S3 se considera abierto.
 
 ---
 

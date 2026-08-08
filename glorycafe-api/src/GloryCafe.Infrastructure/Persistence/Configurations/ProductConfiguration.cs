@@ -14,11 +14,11 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(p => p.Name)
             .IsRequired()
-            .HasMaxLength(150);
+            .HasMaxLength(Product.NameMaxLength);
 
         builder.Property(p => p.Description)
             .IsRequired()
-            .HasMaxLength(1000);
+            .HasMaxLength(Product.DescriptionMaxLength);
 
         builder.Property(p => p.Price)
             .IsRequired()

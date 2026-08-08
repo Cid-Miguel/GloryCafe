@@ -54,21 +54,38 @@ public static class DependencyInjection
     /// <c>Email:Provider</c>. The "log" provider is the default so a
     /// fresh clone runs end-to-end without an external account — the
     /// rendered email shows up in the application log.
+    ///
+    /// An unrecognised value is a startup failure, not a silent fallback.
+    /// Previously anything other than "resend" degraded to log-only, so a
+    /// typo in production ("Resnd", "RESEND ") stopped every customer
+    /// email with no error anywhere — the app looked healthy and simply
+    /// never sent anything. (GC-007 · S9)
     /// </summary>
     private static void AddEmailSender(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));
         services.AddScoped<OrderConfirmationEmailBuilder>();
 
-        var provider = configuration.GetValue<string>("Email:Provider")?.Trim().ToLowerInvariant();
+        var configured = configuration.GetValue<string>("Email:Provider");
+        var provider = configured?.Trim().ToLowerInvariant();
 
-        if (provider == "resend")
+        switch (provider)
         {
-            services.AddHttpClient<IEmailSender, ResendEmailSender>();
-        }
-        else
-        {
-            services.AddSingleton<IEmailSender, LoggingEmailSender>();
+            case "resend":
+                services.AddHttpClient<IEmailSender, ResendEmailSender>();
+                break;
+
+            // Absent is intentional: a fresh clone with no Email section
+            // still runs, which is the point of the log sender.
+            case null or "" or "log":
+                services.AddSingleton<IEmailSender, LoggingEmailSender>();
+                break;
+
+            default:
+                throw new InvalidOperationException(
+                    $"Email:Provider '{configured}' is not recognised. " +
+                    "Use 'log' (development) or 'resend'. Leaving it unset also " +
+                    "selects the log provider.");
         }
     }
 }

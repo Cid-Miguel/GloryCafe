@@ -10,6 +10,14 @@ public class CreateOrderCommandValidator : AbstractValidator<CreateOrderCommand>
     public const int MinimumPickupMinutes = 10;
     public const int MaximumPickupHours = 24;
 
+    /// <summary>
+    /// Cap per product across the whole order, not per line. Two lines of
+    /// 60 of the same coffee each passed the per-line rule and then
+    /// consolidated to 120 in OrderPricing, so the cap could be stepped
+    /// over by splitting the request. (GC-007 · C12)
+    /// </summary>
+    public const int MaxQuantityPerProduct = 99;
+
     private readonly IClock _clock;
     private readonly OpeningHoursSettings _hours;
 
@@ -64,16 +72,34 @@ public class CreateOrderCommandValidator : AbstractValidator<CreateOrderCommand>
             .Must(items => items != null && items.Count > 0)
             .WithMessage("At least one item is required.")
             .Must(items => items == null || items.Count <= 50)
-            .WithMessage("An order cannot contain more than 50 line items.");
+            .WithMessage("An order cannot contain more than 50 line items.")
+            // Rejected rather than clamped: silently capping would hand
+            // the customer fewer coffees than they asked for and charge
+            // accordingly, which is worse than telling them.
+            .Must(NoProductExceedsTheQuantityCap)
+            .WithMessage($"No single product may exceed {MaxQuantityPerProduct} in one order.");
 
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.ProductId).GreaterThan(0);
             item.RuleFor(i => i.Quantity)
                 .GreaterThan(0).WithMessage("Quantity must be greater than zero.")
-                .LessThanOrEqualTo(99).WithMessage("Quantity per line cannot exceed 99.");
+                .LessThanOrEqualTo(MaxQuantityPerProduct)
+                .WithMessage($"Quantity per line cannot exceed {MaxQuantityPerProduct}.");
         });
     }
+
+    /// <summary>
+    /// Sums as <c>long</c>. Enumerable.Sum(int) is checked, so two lines
+    /// near int.MaxValue threw OverflowException here — turning a request
+    /// this rule exists to REJECT into a 500 instead of the 400 it should
+    /// have produced. This runs on unvalidated input: the per-line cap is
+    /// a sibling rule, not a precondition.
+    /// </summary>
+    private static bool NoProductExceedsTheQuantityCap(IReadOnlyList<CreateOrderItemDto>? items)
+        => items is null || items
+            .GroupBy(i => i.ProductId)
+            .All(group => group.Sum(i => (long)i.Quantity) <= MaxQuantityPerProduct);
 
     private bool BeAtLeastMinimumMinutesAhead(DateTime pickup)
         => pickup.ToUniversalTime() >= _clock.UtcNow.AddMinutes(MinimumPickupMinutes);

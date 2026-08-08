@@ -8,7 +8,6 @@ import About from "../pages/public/About";
 import Cart from "../pages/public/Cart";
 import Checkout from "../pages/public/Checkout";
 import OrderConfirm from "../pages/public/OrderConfirm";
-import HealthCheck from "../pages/public/HealthCheck";
 import NotFound from "../pages/public/NotFound";
 import AdminLogin from "../pages/admin/AdminLogin";
 import AdminChangePassword from "../pages/admin/AdminChangePassword";
@@ -31,7 +30,10 @@ export default function AppRouter() {
               fetches from the server, so it survives a refresh or a
               shared link. The id-based route never could. */}
           <Route path="/order/:token" element={<OrderConfirm />} />
-          <Route path="/health" element={<HealthCheck />} />
+          {/* The /health diagnostic page is gone: it was publicly
+              routed, crawlable, and rendered raw Error.message to
+              anyone who visited. The API's own /health endpoint is
+              what the platform polls. (GC-007 · I13) */}
         </Route>
 
         <Route path="/admin/login" element={<AdminLogin />} />
