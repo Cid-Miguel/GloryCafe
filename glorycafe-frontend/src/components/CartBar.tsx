@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { formatMoney } from "../lib/money";
 import {
   selectItemCount,
   selectSubtotal,
@@ -24,7 +25,7 @@ export default function CartBar() {
           {count === 1 ? "item" : "items"}
           <span className="text-coffee-soft/60"> · </span>
           <span className="font-display font-semibold text-espresso">
-            ${subtotal.toFixed(2)}
+            {formatMoney(subtotal)}
           </span>
         </div>
         <Link to="/cart" className={BTN_PRIMARY_MD}>

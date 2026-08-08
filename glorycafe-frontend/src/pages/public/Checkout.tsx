@@ -1,8 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { createOrder } from "../../api/orders";
+import CartChangesNotice from "../../components/CartChangesNotice";
+import { useCartReconciliation } from "../../hooks/useCartReconciliation";
+import { formatMoney } from "../../lib/money";
 import { selectSubtotal, useCartStore } from "../../store/cartStore";
 import { BTN_PRIMARY_LG, BTN_PRIMARY_MD } from "../../styles/buttons";
 import type {
@@ -50,22 +53,49 @@ export default function Checkout() {
   const [pickup, setPickup] = useState(defaultPickupValue());
   const [errors, setErrors] = useState<Record<string, string[]>>({});
 
+  const {
+    changes,
+    dismiss,
+    isVerified,
+    isVerifying,
+    verificationFailed,
+    retryVerification,
+  } = useCartReconciliation();
+
+  // One key per submission attempt, held across retries of that same
+  // attempt. If the response is lost on the way back, retrying replays
+  // the original order instead of creating a second one — which is what
+  // makes the server-side idempotency of GC-007 · C1 actually protect
+  // anybody. Cleared on success so the next order gets its own key.
+  const idempotencyKey = useRef<string | null>(null);
+
   const mutation = useMutation({
-    mutationFn: createOrder,
+    mutationFn: (request: CreateOrderRequest) => {
+      idempotencyKey.current ??= crypto.randomUUID();
+      return createOrder(request, idempotencyKey.current);
+    },
     onSuccess: (data) => {
+      idempotencyKey.current = null;
       clearCart();
-      navigate(`/order/${data.orderId}/confirm`, {
-        state: {
-          totalAmount: data.totalAmount,
-          dailyOrderNumber: data.dailyOrderNumber,
-        },
-      });
+      // The token, not the id: this URL has to survive a refresh.
+      navigate(`/order/${data.publicToken}`);
     },
     onError: (err) => {
       if (err instanceof AxiosError && err.response?.status === 400) {
         const data = err.response.data as ApiValidationProblem;
         setErrors(data.errors ?? {});
+        // A rejected request never created an order and the server
+        // released the key, so the corrected retry needs a fresh one.
+        idempotencyKey.current = null;
+      } else if (err instanceof AxiosError && err.response?.status === 409) {
+        setErrors({
+          _: [
+            "This order may already have been placed. Check your email or ask at the counter before trying again.",
+          ],
+        });
       } else {
+        // Network or 5xx: keep the key so a retry is treated as the same
+        // submission rather than a new order.
         setErrors({
           _: ["Something went wrong placing your order. Please try again."],
         });
@@ -91,6 +121,13 @@ export default function Checkout() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+
+    // Belt and braces: the button is disabled, but a form can still be
+    // submitted by pressing Enter in a field. C14's whole promise is
+    // that the total on screen is the total the server charges, and
+    // unverified prices cannot make that promise.
+    if (!isVerified) return;
+
     setErrors({});
     const request: CreateOrderRequest = {
       customerFirstName: firstName.trim(),
@@ -116,6 +153,8 @@ export default function Checkout() {
           We'll have it ready for pickup at your time.
         </p>
       </header>
+
+      {changes && <CartChangesNotice changes={changes} onDismiss={dismiss} />}
 
       <form
         onSubmit={handleSubmit}
@@ -179,7 +218,7 @@ export default function Checkout() {
           <div className="flex items-center justify-between">
             <span className="text-sm text-coffee-soft">Total</span>
             <span className="font-display text-2xl font-semibold text-espresso">
-              ${subtotal.toFixed(2)}
+              {formatMoney(subtotal)}
             </span>
           </div>
           <p className="mt-1 text-xs text-coffee-soft/70">
@@ -195,12 +234,37 @@ export default function Checkout() {
           <p className="text-sm text-terracotta-dark">{errors.Items[0]}</p>
         )}
 
+        {verificationFailed && (
+          <div
+            role="alert"
+            className="rounded-xl border border-terracotta/30 bg-terracotta/5 p-3 text-sm"
+          >
+            <p className="text-espresso">
+              We couldn't check current prices, so we can't place the order
+              yet.
+            </p>
+            <button
+              type="button"
+              onClick={() => retryVerification()}
+              className="mt-1 font-medium text-terracotta-dark underline"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
         <button
           type="submit"
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || !isVerified}
           className={`w-full ${BTN_PRIMARY_LG}`}
         >
-          {mutation.isPending ? "Placing order…" : "Place order"}
+          {mutation.isPending
+            ? "Placing order…"
+            : isVerifying
+              ? "Checking prices…"
+              : verificationFailed
+                ? "Prices unavailable"
+                : "Place order"}
         </button>
       </form>
     </section>

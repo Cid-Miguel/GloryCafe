@@ -2,6 +2,7 @@ using GloryCafe.Application;
 using GloryCafe.Application.Common.Email;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.IntegrationTests.Fakes;
+using GloryCafe.Infrastructure.Common;
 using GloryCafe.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -89,6 +90,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
 
         // Real infrastructure for everything the database owns.
         services.AddScoped<IOrderNumberAllocator, PostgresOrderNumberAllocator>();
+        services.AddSingleton<IPublicTokenGenerator, PublicTokenGenerator>();
         services.AddScoped<OrderConfirmationEmailBuilder>();
 
         // Fakes for the pieces that would otherwise leave the process.

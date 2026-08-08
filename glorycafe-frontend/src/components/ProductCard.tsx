@@ -1,3 +1,4 @@
+import { formatMoney } from "../lib/money";
 import { useCartStore } from "../store/cartStore";
 import { BTN_PRIMARY_MD, BTN_SUCCESS_MD } from "../styles/buttons";
 import type { Product } from "../types/catalog";
@@ -44,7 +45,7 @@ export default function ProductCard({ product }: Props) {
             {product.name}
           </h3>
           <span className="font-display text-base font-semibold text-terracotta">
-            ${product.price.toFixed(2)}
+            {formatMoney(product.price)}
           </span>
         </div>
         {product.description && (

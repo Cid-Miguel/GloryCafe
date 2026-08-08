@@ -1,5 +1,8 @@
+using GloryCafe.Application.Common.Shop;
 using GloryCafe.Infrastructure.Persistence.Seeding;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
 namespace GloryCafe.ApiTests.Infrastructure;
@@ -47,7 +50,21 @@ public sealed class GloryCafeApiFixture : IAsyncLifetime
 
         ApplyEnvironment(TestEnvironment(ConnectionString));
 
-        Factory = new WebApplicationFactory<Program>();
+        Factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                // Trading hours are cleared for the shared host: these
+                // tests run against the real system clock, so leaving the
+                // cafe's Sunday closure in place would make the whole
+                // suite fail one day in seven. PickupWindow reads an empty
+                // day list as "hours unknown" and lets orders through.
+                //
+                // ConfigureTestServices (unlike ConfigureAppConfiguration)
+                // runs after the app's own registrations, so this
+                // post-configure wins over the binding in AddInfrastructure.
+                //
+                // Opening-hours behaviour is covered by ShopHoursTests,
+                // which builds its own host with hours configured.
+                services.Configure<OpeningHoursSettings>(o => o.Days.Clear())));
 
         // Forces host startup. Outside Development this must not touch
         // the database — the assertion below depends on that.

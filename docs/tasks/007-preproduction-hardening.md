@@ -51,8 +51,15 @@ Tests: `/api/admin/*` sin token → 401; con token de contraseña temporal → 4
 - **C14** — TTL de 12 h en `cartStore.ts` y revalidación contra el catálogo vivo al montar `Cart`
   y `Checkout`, con aviso de "precios actualizados" o "artículo no disponible".
 
-Tests: pedido fuera de horario → 400; `GET /api/orders/{token}` no devuelve teléfono ni email;
-la confirmación sobrevive a F5 y a compartir el link.
+Tests: pedido fuera de horario → 400; `GET /api/orders/{token}` no devuelve **ningún** dato
+personal; la confirmación sobrevive a F5 y a compartir el link.
+
+**Deuda declarada al cerrar 1B:** la compuerta de verificación del carrito
+(`reconciledAgainst === dataUpdatedAt`, que es lo que impide enviar un pedido con precios sin
+comprobar), el TTL de 12 h y el ciclo de vida de la `Idempotency-Key` en `Checkout.tsx` no
+tienen ningún test. Es la lógica de frontend de mayor valor del proyecto y sigue sin cubrir
+porque vitest está programado en la Fase 3. Revisado y aceptado como no bloqueante para el
+piloto; es el primer objetivo cuando llegue esa fase.
 
 ## 1C · Higiene y preparación de despliegue
 

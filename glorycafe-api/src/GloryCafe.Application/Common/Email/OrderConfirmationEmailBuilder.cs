@@ -14,6 +14,10 @@ namespace GloryCafe.Application.Common.Email;
 /// </summary>
 public class OrderConfirmationEmailBuilder
 {
+    private readonly IClock _clock;
+
+    public OrderConfirmationEmailBuilder(IClock clock) => _clock = clock;
+
     public EmailMessage Build(Order order)
     {
         if (string.IsNullOrWhiteSpace(order.CustomerEmail))
@@ -22,7 +26,12 @@ public class OrderConfirmationEmailBuilder
 
         var subject = $"Glory Cafe — Order #{order.DailyOrderNumber} confirmed";
         var firstName = order.CustomerFirstName.Trim();
-        var pickupLocal = order.EstimatedPickupTime.ToLocalTime();
+        // Brisbane wall-clock time, not the server's. This previously used
+        // ToLocalTime(), which was right only because the developer's
+        // machine happens to be in Brisbane — on a UTC host every
+        // confirmation would have quoted a pickup 10 hours off.
+        // (GC-007 · C8)
+        var pickupLocal = _clock.ToBusinessTime(order.EstimatedPickupTime);
         var pickupString = pickupLocal.ToString("dddd d MMM, h:mm tt", CultureInfo.InvariantCulture);
 
         return new EmailMessage(

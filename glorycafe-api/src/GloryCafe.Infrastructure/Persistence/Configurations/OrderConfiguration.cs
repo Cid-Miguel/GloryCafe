@@ -46,6 +46,10 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.DailyOrderNumber)
             .IsRequired();
 
+        builder.Property(o => o.PublicToken)
+            .IsRequired()
+            .HasMaxLength(64);
+
         builder.Property(o => o.StripePaymentIntentId)
             .HasMaxLength(100);
 
@@ -55,6 +59,11 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasIndex(o => o.Status);
         builder.HasIndex(o => o.CreatedAt);
         builder.HasIndex(o => new { o.OrderDate, o.DailyOrderNumber }).IsUnique();
+
+        // Unique because the token is a capability: a collision would
+        // hand one customer another's order. Indexed because the public
+        // lookup endpoint queries by it on every confirmation page load.
+        builder.HasIndex(o => o.PublicToken).IsUnique();
 
         builder.HasMany(o => o.Items)
             .WithOne(i => i.Order)

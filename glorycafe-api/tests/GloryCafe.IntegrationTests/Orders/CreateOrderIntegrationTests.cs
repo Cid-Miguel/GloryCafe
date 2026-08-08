@@ -181,16 +181,18 @@ public class CreateOrderIntegrationTests : IntegrationTestBase
         return (flatWhite, croissant);
     }
 
-    private static CreateOrderCommand NewCommand(params (int ProductId, int Quantity)[] items) =>
+    private CreateOrderCommand NewCommand(params (int ProductId, int Quantity)[] items) =>
         new(
             CustomerFirstName: "Ada",
             CustomerLastName: "Lovelace",
             CustomerPhone: null,
             CustomerEmail: "ada@example.com",
-            // The validator checks the pickup window against the real system
-            // clock rather than IClock, so this offset must come from
-            // DateTime.UtcNow — FakeClock only governs persisted timestamps.
-            EstimatedPickupTime: DateTime.UtcNow.AddMinutes(30),
+            // Relative to the injected clock, which the validator now reads
+            // too. This used to have to come from DateTime.UtcNow because
+            // the validator ignored IClock — the workaround that GC-007 · C6
+            // removed. FakeClock sits on a Thursday morning inside trading
+            // hours, so these tests no longer depend on the day they run.
+            EstimatedPickupTime: Clock.UtcNow.AddMinutes(30),
             Items: items
                 .Select(item => new CreateOrderItemDto(item.ProductId, item.Quantity))
                 .ToList());

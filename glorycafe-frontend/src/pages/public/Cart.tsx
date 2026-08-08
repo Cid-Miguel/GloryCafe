@@ -1,4 +1,7 @@
 import { Link } from "react-router-dom";
+import CartChangesNotice from "../../components/CartChangesNotice";
+import { useCartReconciliation } from "../../hooks/useCartReconciliation";
+import { formatMoney } from "../../lib/money";
 import {
   selectSubtotal,
   useCartStore,
@@ -11,6 +14,10 @@ export default function Cart() {
   const subtotal = useCartStore(selectSubtotal);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
+
+  // Runs before the early return so the hook order stays stable when the
+  // cart empties — including when reconciliation is what empties it.
+  const { changes, dismiss } = useCartReconciliation();
 
   if (items.length === 0) {
     return (
@@ -36,6 +43,8 @@ export default function Cart() {
         </h1>
       </header>
 
+      {changes && <CartChangesNotice changes={changes} onDismiss={dismiss} />}
+
       <ul className="space-y-3">
         {items.map((item) => (
           <CartRow
@@ -51,7 +60,7 @@ export default function Cart() {
         <div className="flex items-center justify-between">
           <span className="text-sm text-coffee-soft">Subtotal</span>
           <span className="font-display text-2xl font-semibold text-espresso">
-            ${subtotal.toFixed(2)}
+            {formatMoney(subtotal)}
           </span>
         </div>
         <p className="mt-1 text-xs text-coffee-soft/70">
@@ -79,7 +88,7 @@ function CartRow({
       <div className="flex-1">
         <h3 className="font-display font-semibold text-espresso">{item.name}</h3>
         <p className="text-sm text-coffee-soft">
-          ${item.price.toFixed(2)} each
+          {formatMoney(item.price)} each
         </p>
       </div>
 
@@ -107,7 +116,7 @@ function CartRow({
       </div>
 
       <div className="font-display w-20 text-right text-sm font-semibold text-espresso">
-        ${(item.price * item.quantity).toFixed(2)}
+        {formatMoney(item.price * item.quantity)}
       </div>
 
       <button

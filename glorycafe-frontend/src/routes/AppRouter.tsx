@@ -27,7 +27,10 @@ export default function AppRouter() {
           <Route path="/about" element={<About />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
-          <Route path="/order/:id/confirm" element={<OrderConfirm />} />
+          {/* Addressed by the order's public token, not its id: the page
+              fetches from the server, so it survives a refresh or a
+              shared link. The id-based route never could. */}
+          <Route path="/order/:token" element={<OrderConfirm />} />
           <Route path="/health" element={<HealthCheck />} />
         </Route>
 

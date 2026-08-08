@@ -1,5 +1,6 @@
 using GloryCafe.Application.Common.Email;
 using GloryCafe.Application.Common.Interfaces;
+using GloryCafe.Application.Common.Shop;
 using GloryCafe.Infrastructure.Auth;
 using GloryCafe.Infrastructure.Common;
 using GloryCafe.Infrastructure.Email;
@@ -33,10 +34,12 @@ public static class DependencyInjection
 
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.Configure<AdminSeedSettings>(configuration.GetSection(AdminSeedSettings.SectionName));
+        services.Configure<OpeningHoursSettings>(configuration.GetSection(OpeningHoursSettings.SectionName));
 
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddSingleton<IClock, SystemClock>();
+        services.AddSingleton<IPublicTokenGenerator, PublicTokenGenerator>();
 
         services.AddScoped<IOrderNumberAllocator, PostgresOrderNumberAllocator>();
         services.AddScoped<DbInitializer>();

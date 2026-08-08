@@ -11,7 +11,27 @@ namespace GloryCafe.IntegrationTests.Fakes;
 /// </summary>
 public sealed class FakeClock : IClock
 {
+    private static readonly TimeZoneInfo BusinessTimeZone =
+        TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+
     public DateTime UtcNow { get; set; } = new(2026, 8, 5, 23, 0, 0, DateTimeKind.Utc);
 
     public DateOnly TodayInBusinessTimeZone { get; set; } = new(2026, 8, 6);
+
+    /// <summary>
+    /// Performs the real conversion rather than returning the input: a
+    /// fake that skipped it would make a timezone bug invisible to every
+    /// test that uses this clock.
+    /// </summary>
+    public DateTime ToBusinessTime(DateTime utc) =>
+        TimeZoneInfo.ConvertTimeFromUtc(Normalise(utc), BusinessTimeZone);
+
+    // Must match SystemClock exactly, including treating Unspecified as
+    // UTC rather than as machine-local — see the note there.
+    private static DateTime Normalise(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
 }

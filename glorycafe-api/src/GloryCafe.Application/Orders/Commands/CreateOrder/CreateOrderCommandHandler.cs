@@ -17,6 +17,7 @@ public class CreateOrderCommandHandler
     private readonly IApplicationDbContext _db;
     private readonly IClock _clock;
     private readonly IOrderNumberAllocator _orderNumbers;
+    private readonly IPublicTokenGenerator _publicTokens;
     private readonly IOrderNotificationService _notifications;
     private readonly IEmailSender _emailSender;
     private readonly OrderConfirmationEmailBuilder _emailBuilder;
@@ -26,6 +27,7 @@ public class CreateOrderCommandHandler
         IApplicationDbContext db,
         IClock clock,
         IOrderNumberAllocator orderNumbers,
+        IPublicTokenGenerator publicTokens,
         IOrderNotificationService notifications,
         IEmailSender emailSender,
         OrderConfirmationEmailBuilder emailBuilder,
@@ -34,6 +36,7 @@ public class CreateOrderCommandHandler
         _db = db;
         _clock = clock;
         _orderNumbers = orderNumbers;
+        _publicTokens = publicTokens;
         _notifications = notifications;
         _emailSender = emailSender;
         _emailBuilder = emailBuilder;
@@ -58,7 +61,8 @@ public class CreateOrderCommandHandler
             order.Id,
             order.OrderDate,
             order.DailyOrderNumber,
-            order.TotalAmount);
+            order.TotalAmount,
+            order.PublicToken);
     }
 
     /// <summary>
@@ -181,6 +185,7 @@ public class CreateOrderCommandHandler
             Status = OrderStatus.Pending,
             OrderDate = orderDate,
             DailyOrderNumber = dailyNumber,
+            PublicToken = _publicTokens.Generate(),
             CreatedAt = createdAt,
             TotalAmount = pricedOrder.Total,
         };
