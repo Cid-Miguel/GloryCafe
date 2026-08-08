@@ -1,5 +1,19 @@
 # Fase 4 — Auth admin (slice 1: login con JWT)
 
+> ## ⚠️ HISTÓRICO — NO SEGUIR LA §9 (CONFIGURACIÓN) DE ESTE ARCHIVO
+>
+> La §9 muestra un `appsettings.Development.json` con una clave de firma JWT y una contraseña
+> de admin escritas literalmente, y referencia un `appsettings.Development.example.json`
+> **que no existe en el repositorio**. Ese patrón fue revertido en
+> `PHASE6-FORCED-PASSWORD-ROTATION.md`: los secretos van en .NET User Secrets en local y en
+> variables de entorno en producción.
+>
+> Además, el gate de `MustChangePassword` que describe este documento **solo existe en el
+> frontend**. El backend no lo valida (hallazgo S1). Se cierra en GC-007, sub-bloque 1A.
+>
+> Procedimiento vigente: `glorycafe-api/README.md` §3.
+> Estado real del proyecto: `docs/CURRENT-STATE.md`. Decisiones vigentes: `docs/DECISIONS.md`.
+
 Esta slice añade autenticación de administradores con JWT (HMAC SHA-256) y un
 seed automático del primer admin al arrancar la aplicación. Los endpoints de
 admin para gestionar pedidos e inventario llegan en la siguiente slice.

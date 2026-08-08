@@ -1,5 +1,17 @@
 # Glory Cafe — Setup Documentation
 
+> ## ⚠️ HISTÓRICO — NO SEGUIR LAS INSTRUCCIONES DE SECRETOS DE ESTE ARCHIVO
+>
+> Este documento indica poner la cadena de conexión y otros secretos dentro de
+> `appsettings.Development.json`, y referencia un `appsettings.Development.example.json`
+> **que no existe en el repositorio**. Ambas cosas fueron revertidas: los secretos van en
+> .NET User Secrets en local y en variables de entorno en producción.
+>
+> Procedimiento vigente: `glorycafe-api/README.md` §3.
+> Estado real del proyecto: `docs/CURRENT-STATE.md`. Decisiones vigentes: `docs/DECISIONS.md`.
+>
+> Este archivo se reemplaza por `ARCHITECTURE.md` y `RUNBOOK.md` en la Fase 3.
+
 > **Note (post-consolidation):** this document narrates Phase 1 as it
 > happened. The backend folder was later renamed from `GloryCafeAPI/` to
 > `glorycafe-api/`, and the frontend folder from `glory-cafe-web/` to

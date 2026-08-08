@@ -1,225 +1,226 @@
-# Glory Cafe — Current State Audit
+# Glory Cafe — Estado actual
 
-Date: 2026-08-02
-Auditor role: Technical Auditor (read-only)
-Scope: `docs/tasks/001-project-reactivation-audit.md`
+Fecha: 2026-08-08
+Rol: Auditor técnico (solo lectura) + Implementer para la Fase 0
+Alcance: auditoría completa de backend, frontend y documentación, contrastada con una
+revisión independiente de Codex.
 
-No production code was modified. No new dependencies were installed beyond
-restoring what is already declared in lockfiles/manifests
-(`dotnet restore`, `npm ci`, `dotnet tool restore`). No migrations were
-applied. No servers were started (see §7 for why).
+Reemplaza por completo la auditoría del 2026-08-02, que quedó obsoleta en tres puntos
+centrales (afirmaba un solo commit, ningún proyecto de tests, y `dotnet test` sin encontrar
+nada — las tres cosas ya no son ciertas).
+
+No se modificó código de producción. No se aplicaron migraciones. No se levantaron servidores.
 
 ---
 
-## 1. Git status, branch, recent commits — **Working**
+## Cómo leer este archivo
 
-- Branch: `main`, up to date with `origin/main`
-  (`https://github.com/Cid-Miguel/GloryCafe.git`).
-- Working tree clean except one untracked file:
-  `docs/tasks/001-project-reactivation-audit.md` (this audit's own task file).
-- History has a single commit: `b63317a chore: consolidate Glory Cafe into
-  monorepo`. There is no deeper history — this appears to be a fresh
-  monorepo consolidation, so no per-feature commit history is available.
+- **Funciona** — verificado en esta sesión o previamente y sin cambios desde entonces.
+- **Falla** — roto o ausente contra un objetivo declarado del proyecto.
+- **No verificado** — presente en el código pero no ejercitado en esta sesión.
+- **Riesgo** — funciona hoy, falla al desplegar o bajo condiciones reales.
 
-## 2. Repository structure — **Working, with a documentation mismatch (Risk)**
+Los identificadores `S#` (seguridad), `C#` (corrección) e `I#` (infraestructura) son los mismos
+que usa el plan de finalización.
 
-Actual top-level layout:
+---
 
-```
-GloryCafeProject/
-├── AGENTS.md, CLAUDE.md, README.md
-├── docs/ (AI-TEAM-WORKFLOW.md, tasks/)
-├── glorycafe-api/        (backend, Clean Architecture, 4 projects)
-└── glorycafe-frontend/   (React + Vite frontend)
-```
+## 1. Repositorio y git — **Funciona**
 
-- **Risk**: `AGENTS.md` §Verification and `docs/SETUP.md` reference
-  `GloryCafeAPI/` and `glory-cafe-web/` as folder names. The real folders are
-  `glorycafe-api/` and `glorycafe-frontend/`. Commands copy-pasted from
-  `AGENTS.md` as-is will fail with "directory not found." `AGENTS.md` itself
-  warns "verify actual paths and scripts before execution" — this audit did,
-  and confirms the mismatch.
-- Backend solution (`GloryCafe.sln`) has 4 projects: `GloryCafe.Domain`,
-  `GloryCafe.Application`, `GloryCafe.Infrastructure`, `GloryCafe.API`. No
-  test project exists in the solution or on disk (see §5).
-- `.github/workflows/` exists under `glorycafe-api/` but is **empty** — no
-  CI pipeline is configured.
+- Rama `main`, **1 commit por delante de `origin/main`** (`1b8d77b` sin publicar).
+- Seis commits. El primero (`b63317a`) trajo el producto entero en 195 archivos y 17.381
+  líneas, así que **no hay historial por funcionalidad de las Fases 1–6**; los documentos de
+  fase son el único registro de cómo evolucionó el código.
+- Árbol limpio salvo `task1.md` (sin trackear, es la petición del dueño que originó esta
+  auditoría).
+- Sin artefactos de build ni de IDE trackeados (`git ls-files` no devuelve nada bajo `.vs/`,
+  `bin/`, `obj/`, `node_modules/`, `dist/`).
+- Sin secretos commiteados. `appsettings.json` tiene los cuatro valores sensibles como cadenas
+  vacías; `appsettings.Development.json` y `.env` están correctamente ignorados y confirmados
+  como no trackeados.
 
-## 3. Tool versions — **Working**
+## 2. Estructura — **Funciona**
 
-| Tool | Found | Expected (per docs/SETUP.md) |
+Monorepo: `glorycafe-api/` (6 proyectos: Domain, Application, Infrastructure, API, Tests,
+IntegrationTests) + `glorycafe-frontend/` + `docs/`. Las rutas de `AGENTS.md` ya coinciden con
+las carpetas reales (se corrigió en `5edccb8`).
+
+## 3. Backend — **Funciona** (no reconstruido en esta sesión)
+
+Build y tests **no se re-ejecutaron en esta sesión** por estar en modo de solo lectura. La
+revisión independiente de Codex reporta `dotnet test` con **23 tests en verde**, y el conteo
+estático coincide (17 unitarios + 6 de integración). Tratar como "verificado por terceros, no
+re-ejecutado aquí".
+
+Implementado y leído en código: menú público, carrito, creación de pedido con precios de
+servidor, numeración diaria con advisory lock, email de confirmación, login admin, rotación
+forzada de contraseña, CRUD de productos y categorías, subida de imágenes, tablero de pedidos
+con máquina de estados `Pending → Preparing → Ready → Completed`, y push por SignalR del evento
+`orderCreated`.
+
+## 4. Frontend — **Funciona** (no reconstruido en esta sesión)
+
+30 archivos fuente. Rutas públicas y de admin completas salvo pago. Lint y build pasaban en la
+auditoría anterior y no hubo cambios de código desde entonces.
+
+## 5. Tests — **Funciona parcialmente**
+
+Existen dos proyectos y cubren bien lo que cubren: `OrderPricingTests` (9 casos sobre precios,
+snapshots y consolidación de duplicados), `CreateOrderCommandValidatorTests`,
+`BcryptPasswordHasherTests`, y `CreateOrderIntegrationTests` (6 casos contra PostgreSQL real vía
+Testcontainers).
+
+**Lo que no cubren, y es lo que importa (I7):**
+
+- Cero tests a nivel HTTP. No hay `WebApplicationFactory` ni `Microsoft.AspNetCore.Mvc.Testing`.
+- **Cero tests de autenticación o autorización.** Nada afirma que `/api/admin/*` devuelva 401
+  sin token.
+- La máquina de estados de pedidos — la regla de negocio más crítica — no tiene ningún test.
+- Sin tests de concurrencia del asignador de número diario.
+- `IntegrationTestBase` arma un `ServiceCollection` a mano en vez de llamar a `AddInfrastructure`,
+  así que **el cableado de DI de producción es lo único que nunca se ejercita** — justo lo que
+  más probable se rompe al subir de versión.
+
+Frontend: **cero tests.** Sin vitest, sin testing-library, sin playwright.
+
+## 6. Dependencias — **Riesgo**
+
+`npm audit` (ejecutado 2026-08-08): **10 vulnerabilidades (1 baja, 9 altas).** La relevante en
+producción es `react-router` 7.14.2 — DoS no autenticado por route matching ineficiente.
+`vite` y `ws` son solo de desarrollo. Hay corrección disponible vía `npm audit fix`.
+
+## 7. Seguridad — **Riesgo**
+
+No hay un hueco catastrófico. Hay **un** agujero de autenticación real y un grupo de problemas
+que **se activan exactamente al desplegar** — hoy son inofensivos porque todo corre en localhost.
+
+| ID | Hallazgo |
+|---|---|
+| S1 | `MustChangePassword` se valida **solo en React** (`RequireAuth.tsx`). El JWT del login es plenamente privilegiado y ningún endpoint admin comprueba el flag. Es el único hueco de auth real. |
+| S3 | `UseForwardedHeaders()` sin limpiar `KnownProxies`/`KnownNetworks`. Detrás de cualquier proxy real los tres rate limiters colapsan en un solo cubo → el login queda a 5/min para todo internet. |
+| S5 | `InitializeDatabaseAsync()` migra y siembra un admin en **todos** los entornos, incluido producción, en cada arranque. |
+| S6 | El chequeo de WebP solo valida `"RIFF"` en los bytes 0–3, no el FourCC `WEBP` del offset 8 → un AVI o WAV pasa como `.webp`. La extensión sale del `Content-Type` declarado por el cliente. |
+| S7 | `/uploads` se sirve antes de `UseRouting`/`UseCors`/`UseRateLimiter`/`UseAuthentication`, y `Cross-Origin-Resource-Policy: same-origin` es global → **las fotos de productos no se verán en producción.** |
+| S8 | `LoggingEmailSender`, que es el proveedor **por defecto**, loguea nombre del cliente y contenido del pedido en nivel Information. PII en los logs. |
+| S9 | Cualquier `Email:Provider` distinto de `"resend"` cae en silencio a modo log — una errata en producción apaga el correo sin avisar. |
+| S2 | JWT en `localStorage`, sin refresh, sin revocación (`jti` se emite y se descarta), 60 min de vida. |
+| S4 | Oráculo de tiempo en el login (no se calcula un hash señuelo cuando el usuario no existe) y sin bloqueo por intentos fallidos. |
+| S10 | `AllowedHosts: "*"`, sin CSP, 401 sin `WWW-Authenticate`, `ValidAlgorithms` sin fijar. |
+| S11 | `UseExceptionHandler` corre antes de `UseSecurityHeaders` y limpia la respuesta → los 500 pierden todas las cabeceras de seguridad. |
+
+**Buenas prácticas ya presentes:** precios recalculados en servidor con snapshots de nombre y
+precio, rate limiting por política, CORS con lista explícita (no `*`), HSTS, middleware de
+cabeceras de seguridad, fallo rápido si `Jwt:SigningKey` mide menos de 32 caracteres, BCrypt con
+work factor 12, validación de subida en tres capas, guardas contra path traversal en
+`LocalFileStorage`, y secretos fuera del repositorio.
+
+## 8. Corrección — **Riesgo**
+
+| ID | Hallazgo |
+|---|---|
+| C1 | `NotifyOrderCreatedAsync` se llama tras el commit **sin try/catch** (el email sí está protegido). Un fallo del hub devuelve 500 con el pedido ya creado → el cliente reintenta → pedido duplicado. No hay idempotencia en `POST /api/orders`. |
+| C8 | El email de confirmación usa `ToLocalTime()` — zona horaria del servidor, no `Australia/Brisbane`. Hoy es latente solo porque la máquina de desarrollo está en Brisbane; en un servidor UTC todos los correos salen con 10 horas de diferencia. |
+| C10 | No existe `GET /api/orders/{id}` público. `OrderConfirm.tsx` lee el total y el número de `useLocation().state`, así que F5 o compartir el link deja la confirmación en blanco. |
+| C14 | El carrito persiste **precios** en localStorage sin caducidad. El total mostrado puede diferir del que cobra el servidor, y la discrepancia solo aparece tras confirmar. Tampoco se revalida disponibilidad antes de enviar. |
+| C7 | Sin validación de horarios de apertura: solo se acota el retiro a +10 min .. +24 h. Se acepta un pedido para domingo a las 3am. |
+| C2 | Sin token de concurrencia en `Order` ni `Product`. El toggle de disponibilidad hace un PUT completo de lectura-modificación-escritura que pisa ediciones concurrentes y **convierte una descripción null en `""`**. |
+| C9 | Solo existe el evento `orderCreated`. No hay notificación ni email al cambiar de estado: el cliente nunca se entera de que su pedido está listo. |
+| C5 | Sin paginación en ningún lado. `GET /api/admin/orders` devuelve el historial completo. |
+| C3 | El validador de nombre de producto permite 200 caracteres; la columna es `varchar(150)` → 500 en vez de 400. |
+| C6 | `CreateOrderCommandValidator` usa `DateTime.UtcNow` mientras el handler usa `IClock`. |
+| C13 | Faltan validadores en `DeleteCategory`, `DeleteProduct`, `SetProductImage` y `UpdateOrderStatus`. |
+| C11 | `OrderStatus.Paid` es inalcanzable: no está en la tabla de transiciones ni en `NEXT_STATUS`. Se resuelve al integrar Stripe, no antes. |
+| C12 | La consolidación de productos duplicados en `OrderPricing` puede superar el tope de 99 por línea que impone el validador. |
+| C4 | `GET /api/products` no filtra `IsAvailable`. Es cosmético: **el servidor ya rechaza productos no disponibles al ordenar** (`OrderPricing.cs:63-82`). |
+
+## 9. Infraestructura y proceso — **Falla**
+
+- **I1 — Sin CI y sin despliegue.** `glorycafe-api/.github/workflows/` es un directorio **vacío**
+  (y por tanto ni siquiera trackeado). No hay Dockerfile, docker-compose ni manifiesto de
+  despliegue en ningún punto del repositorio.
+- **I3 — .NET 9 pierde soporte el 2026-11-10**, dentro de tres meses. .NET 10 es LTS.
+- **I2 — Sin `global.json`**: la selección de SDK es ambiental (hay 9.0.312, 9.0.316 y 10.0.204
+  instalados).
+- **I8 — Sin observabilidad**: sin logging estructurado, sin métricas, sin rastreo de errores, y
+  **sin endpoint de health** (`/health` es una página de React, no un endpoint de API — y hace
+  falta para que cualquier PaaS enrute tráfico).
+- **I4 — Almacenamiento local** en `wwwroot/uploads`, que no sobrevive a un redeploy en un PaaS
+  con filesystem efímero. `IFileStorage` existe pero no hay implementación de S3/R2.
+- **I10 — `strict` está desactivado** en el tsconfig del frontend (se quitó de la plantilla de
+  Vite). Sin code splitting: `@microsoft/signalr` y todas las páginas de admin viajan en el
+  bundle inicial del cliente.
+- **I12 — Sin SEO**: un solo título y meta para toda la SPA, sin Open Graph (y el canal principal
+  del negocio es Instagram, donde el link renderiza una tarjeta vacía), sin JSON-LD de negocio
+  local pese a tener dirección, horarios y menú a mano.
+- **I13** — La ruta `/health` de React es pública, indexable, y muestra `Error.message` crudo.
+
+## 10. Documentación — **Riesgo**
+
+27 archivos markdown, ~6.350 líneas, contra 12 archivos de test. Varios documentos **mienten de
+forma accionable**:
+
+- `glorycafe-api/docs/SETUP.md` y `PHASE4-AUTH.md` indican poner la cadena de conexión, una clave
+  JWT real y la contraseña del admin dentro de `appsettings.Development.json`, y referencian un
+  `appsettings.Development.example.json` **que no existe**. Seguirlos reintroduce secretos en
+  configuración. Lo revirtió `PHASE6-FORCED-PASSWORD-ROTATION.md`, pero los originales siguen ahí.
+- Un comentario en `glorycafe-api/.gitignore` y `PHASE6-FORCED-PASSWORD-ROTATION.md` §2 afirman
+  que `appsettings.Development.json` "está commiteado". No lo está: el `.gitignore` raíz lo ignora.
+- Cinco documentos dan Stripe por hecho o inminente. **No existe una línea de código de Stripe**,
+  solo la columna `Order.StripePaymentIntentId`.
+- `PHASE2.md` documenta un enum `OrderStatus` con `Cancelled` que ya no existe.
+- `PHASE5-ADMIN-AUTH-ORDERS.md` y `PHASE5-ADMIN-REALTIME.md` remiten a
+  `project_cafe_deploy_security_todo.md`, **archivo ausente del repositorio**.
+- Las tareas 003, 004 y 005 siguen marcadas `Status: Planned` aunque las tres se entregaron.
+
+Una documentación obsoleta es peor que ninguna, porque un agente de IA se la cree y actúa sobre
+ella. La purga completa está planificada para la Fase 3, **después** de que el código y el CI
+estén en verde. Como mitigación inmediata, `SETUP.md` y `PHASE4-AUTH.md` — los dos únicos que dan
+instrucciones activamente dañinas sobre secretos — llevan ya un aviso al inicio que remite al
+procedimiento vigente.
+
+## 11. Higiene del entorno local — **Riesgo**
+
+Existe una carpeta `C:\Users\Miguel S\Documents\GloryCafe` que contiene **solo un `.git` vacío**:
+sin commits, sin remote, rama `master`. No es este proyecto y no tiene nada que perder. Es una
+trampa: quien la abra —o un agente al que se le diga "trabaja en GloryCafe"— encuentra un
+repositorio vacío y podría empezar a crear archivos ahí.
+
+El proyecto real es `C:\Users\Miguel S\Documents\CLAUDE\GloryCafeProject`.
+**Recomendación: borrar la carpeta huérfana.** No se hizo en esta sesión porque `AGENTS.md`
+prohíbe borrar sin instrucción explícita.
+
+---
+
+## Resumen
+
+| # | Área | Estado |
 |---|---|---|
-| .NET SDKs installed | 9.0.312, 9.0.316, 10.0.204 | 9.0.313 |
-| Project TargetFramework | `net9.0` (all 4 projects) | net9.0 |
-| Node.js | v22.22.2 | 20.13.1 |
-| npm | 10.9.7 | — |
-| PostgreSQL | Windows service `postgresql-x64-18`, **Running** | 18.3 |
+| 1 | Repositorio y git | Funciona |
+| 2 | Estructura | Funciona |
+| 3 | Backend | Funciona (no re-ejecutado aquí) |
+| 4 | Frontend | Funciona (no re-ejecutado aquí) |
+| 5 | Tests | Funciona parcialmente (sin HTTP, sin auth, sin máquina de estados) |
+| 6 | Dependencias | Riesgo (9 altas, `react-router` afecta producción) |
+| 7 | Seguridad | Riesgo (S1 real; S3/S5/S7 se activan al desplegar) |
+| 8 | Corrección | Riesgo (C1, C8, C10, C14, C7 bloquean el lanzamiento) |
+| 9 | Infraestructura | Falla (sin CI, sin despliegue, sin observabilidad) |
+| 10 | Documentación | Riesgo (varias instrucciones activamente dañinas) |
 
-- **Risk**: no `global.json` pins the .NET SDK version. Build succeeded
-  using an ambient 9.x/10.x SDK selection, but behavior across machines with
-  different default SDKs is not guaranteed to stay identical.
-- Node major version (22) is newer than the version documented in SETUP.md
-  (20). No build/lint failures were observed under Node 22, so this is a
-  documentation drift, not a functional problem.
-- `psql` is not on PATH; PostgreSQL is only reachable via its full install
-  path or because the service is running. Not a defect, just worth knowing
-  for anyone following SETUP.md's verification commands literally.
-
-## 4. Backend restore and build — **Working**
-
-From `glorycafe-api/`:
-
-- `dotnet restore` — succeeded, all 4 projects restored.
-- `dotnet build` — **Build succeeded. 0 Warning(s), 0 Error(s).**
-- `dotnet tool restore` (installs `dotnet-ef` 9.0.0 from the committed
-  `.config/dotnet-tools.json` manifest) — succeeded.
-
-## 5. Backend tests — **Failing (absence of coverage, not a broken test)**
-
-- `dotnet test` from `glorycafe-api/` completes immediately with no test
-  projects found — there is **no test project** in the solution.
-  `docs/SETUP.md` mentions a `tests/` folder as "empty for now, unit/
-  integration tests later," and it was apparently never created.
-- Classified as Failing against the roadmap's own stated goal ("Establish
-  automated test coverage" is explicitly listed as the step after this
-  audit in `docs/AI-TEAM-WORKFLOW.md`), not as a regression.
-
-## 6. Frontend lint and build — **Working**
-
-From `glorycafe-frontend/`:
-
-- `npm ci` — succeeded (215 packages). Reported **9 vulnerabilities (1 low,
-  8 high)** via npm's advisory database — see §10.
-- `npm run lint` (`eslint .`) — **no errors or warnings.**
-- `npm run build` (`tsc -b && vite build`) — **succeeded**, produced
-  `dist/` (183 modules, ~426 kB JS / ~41 kB CSS before gzip).
-
-## 7. Configuration required to run both projects — **Not verified (by design)**
-
-Neither the API nor the frontend dev server was started during this audit.
-Reason: `Program.cs` calls `await app.Services.InitializeDatabaseAsync()`
-on every startup, which runs `_db.Database.MigrateAsync(...)` **and** seeds
-an admin user + catalog automatically
-(`GloryCafe.Infrastructure/Persistence/Seeding/DbInitializer.cs:31-33`).
-There is no separate "check only" startup path — running the API would
-apply any pending migrations to whatever database the connection string
-points at. The task explicitly forbids applying migrations without
-authorization, so this was intentionally not attempted.
-
-What is confirmed instead, by static inspection:
-
-- Backend config layering: `appsettings.json` (committed, secrets blank) →
-  `appsettings.Development.json` (gitignored, present locally, but contains
-  **no** `ConnectionStrings` or `Jwt:SigningKey` — only `Jwt:Issuer/Audience`
-  overrides and log levels) → **User Secrets** (`UserSecretsId
-  df799aa6-3381-4500-a282-d2655d2bf29f`; a local secrets store for this ID
-  exists on disk under `%APPDATA%\Microsoft\UserSecrets\`, contents not
-  read). `Program.cs:107-111` hard-fails at startup if `Jwt:SigningKey` is
-  missing or under 32 characters, with a helpful error message pointing at
-  `dotnet user-secrets set`.
-- Frontend config: `.env` present locally (gitignored) with
-  `VITE_API_BASE_URL` set; `.env.example` documents the same key
-  (`http://localhost:5089`).
-- Required for a full run (not verified end-to-end): PostgreSQL reachable
-  at the configured connection string, `Jwt:SigningKey` (≥32 chars) and
-  `AdminSeed:Password` set via User Secrets or env vars, `Email:Provider`
-  left as `log` (already the committed default) to avoid needing a real
-  email API key.
-
-## 8. Migrations and expected database state — **Not verified**
-
-- Three EF Core migrations exist in
-  `glorycafe-api/src/GloryCafe.Infrastructure/Persistence/Migrations/`:
-  `InitialCreate` (2026-04-26), `AddDailyOrderNumber` (2026-04-30),
-  `AddMustChangePassword` (2026-05-07).
-- `dotnet ef migrations list --no-connect` confirms these three are the
-  full set defined in code. It cannot report which (if any) are applied to
-  an actual database without connecting — and connecting was deliberately
-  avoided since the API's own startup path would auto-apply pending ones
-  (see §7). Whether any local/remote database is currently at, behind, or
-  ahead of these three migrations is **unknown**.
-
-## 9. Documented functionality that could not be verified — **Not verified**
-
-Because no servers were started (§7), none of the following documented
-flows were exercised, only read in source:
-
-- Public ordering flow (menu → cart → pickup order → confirmation).
-- Admin login, forced password rotation on first login
-  (`MustChangePassword`), inventory management.
-- Order workflow transitions (`Pending → Preparing → Ready → Completed`)
-  and SignalR real-time push to the admin dashboard
-  (`OrdersHub`, `useOrderNotifications.ts`).
-- Email confirmation in "log" mode (`Email:Provider = "log"` in
-  `appsettings.json` — matches the documented dev-mode default, but no
-  order was placed to confirm a log entry is actually produced).
-- Daily order numbering (`AddDailyOrderNumber` migration) under real
-  concurrent inserts.
-
-None of these appear structurally missing from the code (controllers,
-hubs, stores and pages referencing them all exist), so this is a
-verification gap, not a claim that they are broken.
-
-## 10. Security / deployment risks — **Risk**
-
-- **Payments are not implemented yet**, only prepared for: `Order` has a
-  nullable `StripePaymentIntentId` column, but there is no Stripe SDK
-  usage, controller, or webhook handler anywhere in the codebase. Matches
-  the roadmap ("Integrate payments safely" is future work) — flagged so
-  nobody assumes checkout charges a card today.
-- **No CI pipeline**: `.github/workflows/` exists but is empty. Nothing
-  currently enforces build/lint/test on push or PR.
-- **No automated test coverage** (§5) going into a phase that will touch
-  payments — this is the highest-priority gap relative to the roadmap in
-  `docs/AI-TEAM-WORKFLOW.md`.
-- **Frontend dependency audit**: `npm ci` reports 9 vulnerabilities (1 low,
-  8 high) in the current dependency tree. Not triaged in this audit
-  (`npm audit` detail not inspected) — severity/exploitability unknown.
-- **JWT stored in `localStorage`** via Zustand's `persist` middleware
-  (`authStore.ts`, key `glorycafe.auth`), not an httpOnly cookie. This is a
-  standard XSS-exposure trade-off `AGENTS.md` itself flags for review
-  before production ("Review JWT storage ... before production").
-- Good practices already in place worth recording (not risks): rate
-  limiting on global/`orders`/`login` policies
-  (`Program.cs:50-86`), HSTS + a dedicated `SecurityHeadersMiddleware`,
-  forced password rotation for the seeded admin (`MustChangePassword`),
-  secrets correctly gitignored and confirmed untracked
-  (`appsettings.Development.json`, `.env`, `dist/`), CORS restricted to an
-  explicit allow-list rather than `*`.
-- Documentation/reality mismatch (§2, §3) is itself a minor operational
-  risk: anyone following `AGENTS.md` or `docs/SETUP.md` verbatim hits
-  wrong paths and a version number that doesn't match what's installed.
+**Veredicto:** el proyecto está **mejor construido de lo que está desplegado**. Lo difícil y
+sutil está bien resuelto — precios de servidor con snapshots, advisory lock con índice único de
+respaldo, Testcontainers. Lo aburrido y obligatorio no existe. La distancia entre "23 tests pasan
+localmente" y "un cliente compra un flat white" es casi enteramente infraestructura.
 
 ---
 
-## Summary table
+## Próxima tarea recomendada
 
-| # | Area | Status |
-|---|---|---|
-| 1 | Git status/branch/commits | Working |
-| 2 | Repository structure | Working (doc mismatch = Risk) |
-| 3 | Tool versions | Working (no `global.json` = Risk) |
-| 4 | Backend restore/build | Working |
-| 5 | Backend tests | Failing (no test project exists) |
-| 6 | Frontend lint/build | Working |
-| 7 | Runtime configuration | Not verified (by design, see rationale) |
-| 8 | Migrations vs DB state | Not verified |
-| 9 | Documented flows (ordering, admin, SignalR, email) | Not verified |
-| 10 | Security/deployment | Risk (see items above) |
+**Fase 1 — Endurecimiento pre-producción. Cero pantallas nuevas.**
 
----
+Cerrar los P0 (S1, S3, S5, S6, S7, S8, C1, C7, C8, C10, C14, I1) y, sobre todo, crear el proyecto
+de tests HTTP con `WebApplicationFactory` sobre el `AddInfrastructure` real. Ese proyecto no es
+solo cobertura: es el prerrequisito que hace segura la migración a .NET 10 de la Fase 2, porque
+el riesgo del salto está en la interacción entre `JwtSecurityTokenHandler` y `MapInboundClaims`
+y hoy la autenticación no tiene ni un test.
 
-## Recommended next task
-
-**Create a backend test project and add coverage for order total/price
-recomputation and the daily order numbering logic**, before touching
-Stripe or any other new feature.
-
-Rationale: this is the single highest-leverage gap. It's explicitly next
-on the project's own roadmap (`docs/AI-TEAM-WORKFLOW.md`: "Establish
-automated test coverage" immediately follows this audit), it's a
-prerequisite for safely verifying §7–9 above without manually running the
-app, and it directly protects the two invariants `AGENTS.md` calls out as
-non-negotiable — server-side price/total recomputation using `decimal`,
-and order-item name/price snapshots — right before payments are
-introduced.
+Las decisiones vigentes de producto e infraestructura están en `docs/DECISIONS.md`.
