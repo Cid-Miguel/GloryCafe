@@ -1,5 +1,6 @@
 using GloryCafe.Application.Common.Email;
 using GloryCafe.Application.Common.Interfaces;
+using GloryCafe.Application.Common.Logging;
 using GloryCafe.Application.Common.Notifications;
 using GloryCafe.Domain.Entities;
 using GloryCafe.Domain.Enums;
@@ -49,17 +50,7 @@ public class CreateOrderCommandHandler
 
         var order = await PersistOrderAsync(request, pricedOrder, cancellationToken);
 
-        await _notifications.NotifyOrderCreatedAsync(
-            new OrderCreatedNotification(
-                order.Id,
-                order.OrderDate,
-                order.DailyOrderNumber,
-                order.CustomerFirstName,
-                order.CustomerLastName,
-                order.TotalAmount,
-                order.Items.Count,
-                order.CreatedAt),
-            cancellationToken);
+        await TryNotifyOrderCreatedAsync(order, cancellationToken);
 
         await TrySendConfirmationEmailAsync(order, cancellationToken);
 
@@ -68,6 +59,37 @@ public class CreateOrderCommandHandler
             order.OrderDate,
             order.DailyOrderNumber,
             order.TotalAmount);
+    }
+
+    /// <summary>
+    /// Pushes the real-time notification best-effort. The order is already
+    /// committed, so a SignalR failure must not surface as an error to the
+    /// customer — that would invite a retry and a duplicate order.
+    /// (GC-007 · C1)
+    /// </summary>
+    private async Task TryNotifyOrderCreatedAsync(Order order, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _notifications.NotifyOrderCreatedAsync(
+                new OrderCreatedNotification(
+                    order.Id,
+                    order.OrderDate,
+                    order.DailyOrderNumber,
+                    order.CustomerFirstName,
+                    order.CustomerLastName,
+                    order.TotalAmount,
+                    order.Items.Count,
+                    order.CreatedAt),
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Order {OrderId} real-time notification failed to send",
+                order.Id);
+        }
     }
 
     /// <summary>
@@ -88,11 +110,14 @@ public class CreateOrderCommandHandler
         }
         catch (Exception ex)
         {
+            // Error-level logs are shipped and retained the longest, so the
+            // address is masked here too — the order id is what makes the
+            // entry actionable. (GC-007 · S8)
             _logger.LogError(
                 ex,
-                "Order {OrderId} confirmation email failed to send to {Email}",
+                "Order {OrderId} confirmation email failed to send to {Recipient}",
                 order.Id,
-                order.CustomerEmail);
+                Redact.Email(order.CustomerEmail));
         }
     }
 

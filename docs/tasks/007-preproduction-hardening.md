@@ -58,6 +58,12 @@ la confirmación sobrevive a F5 y a compartir el link.
 
 - **S6** — Validar el FourCC `WEBP` en el offset 8, derivar la extensión de los bytes olfateados
   (no del `Content-Type` del cliente) y acotar dimensiones, en `ImageUploadValidator.cs`.
+- **S9 + deuda de 1A** — Fallar rápido ante un `Email:Provider` desconocido, y en el mismo
+  archivo (`ResendEmailSender.cs`) dejar en `Error` solo el status y el request id del
+  proveedor, moviendo el cuerpo completo a `Debug`. Hoy ese cuerpo va a `Error` y puede
+  contener el correo del cliente; se aceptó como deuda explícita al cerrar 1A porque
+  diagnosticar un rechazo del proveedor sin él es inviable y el proveedor `resend` todavía
+  no está configurado.
 - **I1** — `AddHealthChecks().AddDbContextCheck<>()` + `MapHealthChecks("/health")`.
 - **I13** — Borrar la ruta `/health` de React.
 - **C3, C12, C13** — Alinear el validador de nombre a 150; acotar la consolidación de duplicados

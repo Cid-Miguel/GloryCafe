@@ -1,4 +1,5 @@
 using GloryCafe.Application.Common.Interfaces;
+using GloryCafe.Application.Common.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace GloryCafe.Infrastructure.Email;
@@ -20,11 +21,26 @@ public class LoggingEmailSender : IEmailSender
 
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
+        // Information carries neither the body nor the raw recipient: both
+        // are customer PII, and this is the DEFAULT provider — a
+        // misconfigured production deploy would otherwise write customer
+        // names, order contents and email addresses straight into the
+        // application log. (GC-007 · S8)
         _logger.LogInformation(
-            "Email (logging mode) — to {To} | subject: {Subject}\n{Text}",
-            message.To,
+            "Email (logging mode) — to {Recipient} | subject: {Subject} | {BodyLength} chars",
+            Redact.Email(message.To),
             message.Subject,
+            message.TextBody.Length);
+
+        // Debug keeps the real address and body: it is off by default and
+        // must be turned on deliberately, and a developer verifying the
+        // template needs the actual rendered output. This is the one place
+        // customer data is written verbatim, and it is opt-in.
+        _logger.LogDebug(
+            "Email (logging mode) — recipient: {To}\n{Text}",
+            message.To,
             message.TextBody);
+
         return Task.CompletedTask;
     }
 }

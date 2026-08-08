@@ -25,7 +25,7 @@ interface FormErrors {
 export default function AdminChangePassword() {
   const navigate = useNavigate();
   const sessionState = useAuthStore();
-  const markPasswordChanged = useAuthStore((s) => s.markPasswordChanged);
+  const setSession = useAuthStore((s) => s.setSession);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -35,8 +35,10 @@ export default function AdminChangePassword() {
   const mutation = useMutation({
     mutationFn: () =>
       changeAdminPassword({ currentPassword, newPassword, confirmPassword }),
-    onSuccess: () => {
-      markPasswordChanged();
+    onSuccess: (session) => {
+      // The backend rejects the pre-rotation token on every admin
+      // endpoint, so swap in the fresh session it returned.
+      setSession(session);
       navigate("/admin/orders", { replace: true });
     },
     onError: (err) => {

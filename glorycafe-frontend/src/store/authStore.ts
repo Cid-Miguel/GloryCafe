@@ -12,8 +12,6 @@ interface AuthState {
     displayName: string;
     mustChangePassword: boolean;
   }) => void;
-  /** Called after a successful password rotation. */
-  markPasswordChanged: () => void;
   clear: () => void;
 }
 
@@ -31,7 +29,10 @@ export const useAuthStore = create<AuthState>()(
         mustChangePassword,
       }) =>
         set({ accessToken, expiresAtUtc, displayName, mustChangePassword }),
-      markPasswordChanged: () => set({ mustChangePassword: false }),
+      // Deliberately no `markPasswordChanged`: flipping the flag alone
+      // would leave the pre-rotation token in place, and the backend now
+      // rejects that token on every admin endpoint. Rotation must call
+      // setSession with the fresh session the API returns.
       clear: () =>
         set({
           accessToken: null,

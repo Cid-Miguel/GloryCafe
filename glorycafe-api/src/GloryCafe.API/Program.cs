@@ -47,43 +47,40 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Per-minute permit counts, overridable via RateLimiting:* so an operator
+// can retune them without a redeploy. The defaults are the values these
+// policies have always had. They will need retuning once the app runs
+// behind a real proxy (S3): a cafe's customers can share one NAT address,
+// and today every request from one IP shares one bucket.
+var rateLimits = builder.Configuration.GetSection("RateLimiting");
+var globalPermitLimit = rateLimits.GetValue("GlobalPerMinute", 100);
+var ordersPermitLimit = rateLimits.GetValue("OrdersPerMinute", 10);
+var loginPermitLimit = rateLimits.GetValue("LoginPerMinute", 5);
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 100,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            }));
+        FixedWindowPerIp(httpContext, globalPermitLimit));
 
     options.AddPolicy("orders", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            }));
+        FixedWindowPerIp(httpContext, ordersPermitLimit));
 
     options.AddPolicy("login", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 5,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            }));
+        FixedWindowPerIp(httpContext, loginPermitLimit));
 });
+
+static RateLimitPartition<string> FixedWindowPerIp(HttpContext httpContext, int permitLimit) =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+        });
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -174,7 +171,14 @@ builder.Services.AddSingleton<IFileStorage>(sp =>
 
 var app = builder.Build();
 
-await app.Services.InitializeDatabaseAsync();
+// Migrations and seeding run only in Development. In any other environment
+// the schema must be applied by an explicit release step before the app
+// takes traffic, so a bad migration can never self-apply on deploy and the
+// seeded admin cannot resurrect itself after being removed. (GC-007 · S5)
+if (app.Environment.IsDevelopment())
+{
+    await app.Services.InitializeDatabaseAsync();
+}
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
@@ -213,3 +217,7 @@ app.MapControllers();
 app.MapHub<OrdersHub>(OrdersHub.Path);
 
 app.Run();
+
+// Exposes the implicit Program class to WebApplicationFactory so the HTTP
+// test suite can boot the real pipeline (GloryCafe.ApiTests).
+public partial class Program { }

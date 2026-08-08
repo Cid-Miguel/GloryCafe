@@ -56,12 +56,19 @@ public class ResendEmailSender : IEmailSender
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            // The body is logged here once, at Error, because diagnosing a
+            // provider rejection needs it. It is deliberately kept OUT of
+            // the exception message: that exception is caught and logged
+            // again by CreateOrderCommandHandler, where the recipient is
+            // masked — echoing the body there would leak the address back
+            // into the very line that masks it. (GC-007 · S8)
             _logger.LogError(
                 "Resend rejected the message (status {Status}): {Body}",
                 (int)response.StatusCode,
                 body);
             throw new InvalidOperationException(
-                $"Resend API returned {(int)response.StatusCode}: {body}");
+                $"Resend API returned {(int)response.StatusCode}.");
         }
     }
 

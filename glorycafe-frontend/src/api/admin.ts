@@ -20,10 +20,19 @@ export async function adminLogin(
   return data;
 }
 
+/**
+ * Returns a fresh session: the token used to call this endpoint still
+ * carries must_change_password=true and the backend now rejects it on
+ * every other admin endpoint, so the old session must be replaced.
+ */
 export async function changeAdminPassword(
   request: ChangePasswordRequest,
-): Promise<void> {
-  await apiClient.post("/api/admin/auth/change-password", request);
+): Promise<LoginResponse> {
+  const { data } = await apiClient.post<LoginResponse>(
+    "/api/admin/auth/change-password",
+    request,
+  );
+  return data;
 }
 
 export async function getAdminOrders(
