@@ -1,0 +1,99 @@
+# Glory Cafe API — Fly.io
+#
+# This is the only file in the repository that names a platform. The
+# Dockerfile is deliberately free of Fly-specific instructions so that
+# moving hosts inside the same region stays a day of work (D-002b).
+
+app = "glorycafe-api"
+
+# Sydney. Not a preference — D-002a requires the API and the database to
+# share a region, PersistOrderAsync makes 4+ round trips inside one
+# transaction, and Neon fixes a project's region at creation. Changing
+# this means creating a new database and migrating the data.
+primary_region = "syd"
+
+[build]
+  dockerfile = "glorycafe-api/Dockerfile"
+
+# Schema changes apply here, before any instance takes traffic, and a
+# failure aborts the deploy. This is the other half of the S5 gate: the
+# app refuses to migrate itself at startup precisely so that a bad
+# migration cannot self-apply on a machine that is already serving.
+#
+# The bundle is built into the image and needs no SDK or EF tooling.
+[deploy]
+  # Replaces the image's CMD, which is why the Dockerfile must not set an
+  # ENTRYPOINT. No shell in a chiselled image, so no "$VAR" expansion
+  # either: the bundle reads ConnectionStrings__DefaultConnection from the
+  # environment through DesignTimeDbContextFactory, and Fly injects the
+  # secret into this machine like any other.
+  release_command = "/app/migrate"
+
+  # Not "immediate". Immediate replaces machines without waiting for
+  # health checks, which would defeat the reason the business-timezone
+  # check exists: a runtime image that cannot resolve Australia/Brisbane
+  # is meant to fail the deploy, not to be rolled straight into traffic
+  # and discovered by a customer. Blue-green brings the new machine up,
+  # waits for it to pass, and only then moves traffic.
+  strategy = "bluegreen"
+
+[env]
+  ASPNETCORE_ENVIRONMENT = "Production"
+  ASPNETCORE_HTTP_PORTS = "8080"
+  Storage__Provider = "r2"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+
+  # D-004: one cafe, one machine, always on. Scale-to-zero would put a
+  # cold start in front of the 7am queue, which is the one moment this
+  # has to feel instant.
+  auto_stop_machines = false
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    path = "/health"
+    interval = "15s"
+    timeout = "4s"
+    grace_period = "20s"
+    method = "GET"
+
+    # Fly's checker addresses the machine directly, so the Host header it
+    # sends is not the public hostname. AllowedHosts rejects anything it
+    # does not list and returns 400, which the checker reads as unhealthy
+    # — the deploy then never goes green, for a reason that looks nothing
+    # like a host-filtering problem. Sent explicitly so the check goes
+    # through the same path a customer's request does.
+    [http_service.checks.headers]
+      Host = "glorycafe-api.fly.dev"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+# Secrets are set out of band and never live in this file:
+#
+#   fly secrets set \
+#     ConnectionStrings__DefaultConnection="..." \
+#     Jwt__SigningKey="..." \
+#     AdminSeed__Password="..." \
+#     Email__ApiKey="..." \
+#     Storage__R2__BucketName="glorycafe-images" \
+#     Storage__R2__ServiceUrl="https://<account-id>.r2.cloudflarestorage.com" \
+#     Storage__R2__AccessKeyId="..." \
+#     Storage__R2__SecretAccessKey="..."
+#
+# Also required, and not secret — set them here or with fly secrets:
+#
+#   AllowedHosts               semicolon-separated, no spaces, and it must
+#                              include the host the health check above
+#                              sends
+#   Storage__PublicBaseUrl     the bucket's public origin
+#   Cors__AllowedOrigins__0    the frontend's origin
+#
+# Still open at deploy time (GC-007 · S3): populate
+# ForwardedHeaders__KnownProxies / __KnownNetworks with Fly's front-end
+# range, then verify with a forged X-Forwarded-For. Until then every
+# request shares one rate-limit partition.

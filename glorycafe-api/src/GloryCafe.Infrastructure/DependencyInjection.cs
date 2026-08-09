@@ -1,3 +1,5 @@
+using Amazon.Runtime;
+using Amazon.S3;
 using GloryCafe.Application.Common.Email;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.Application.Common.Shop;
@@ -60,12 +62,21 @@ public static class DependencyInjection
     /// it; this layer does not need to.
     /// </para>
     /// </summary>
-    public static IServiceCollection AddStorage(
+    public static StorageProvider AddStorage(
         this IServiceCollection services,
         IConfiguration configuration,
         string localRootPath,
-        bool isDevelopment)
+        string environmentName)
     {
+        var isDevelopment = environmentName == "Development";
+
+        // Local storage needs a filesystem that outlives the process. A
+        // developer's machine has one and so does the test host; every
+        // environment this actually deploys to runs a container that does
+        // not. Kept here rather than at the call site so the policy lives
+        // with the layer that owns storage.
+        var filesystemIsDurable = isDevelopment || environmentName == "Testing";
+
         services.Configure<StorageSettings>(configuration.GetSection(StorageSettings.SectionName));
         services.AddSingleton<IImageUrlBuilder, ImageUrlBuilder>();
 
@@ -112,21 +123,81 @@ public static class DependencyInjection
         switch (provider)
         {
             // Absent is intentional: a fresh clone stores images on disk
-            // and runs with no cloud account. Ephemeral on every platform
-            // this deploys to, which is why it is development-only.
+            // and runs with no cloud account.
             case null or "" or "local":
+                // Every platform this deploys to has an ephemeral
+                // filesystem. Local storage there does not fail — it works
+                // perfectly until the next redeploy, and then every photo
+                // the owner uploaded is gone, with the database still
+                // pointing at all of them. Silent data loss on a timer.
+                if (!filesystemIsDurable)
+                    throw new InvalidOperationException(
+                        "Storage:Provider is 'local', which stores images on the container's own " +
+                        "filesystem. That filesystem does not survive a redeploy, so every uploaded " +
+                        "image would be lost while the database kept referencing it. Set " +
+                        "Storage__Provider to 'r2' outside Development.");
+
                 Directory.CreateDirectory(localRootPath);
                 services.AddSingleton<IFileStorage>(sp => new LocalFileStorage(
                     localRootPath,
                     sp.GetRequiredService<ILogger<LocalFileStorage>>()));
-                break;
+                return StorageProvider.Local;
+
+            case "r2":
+                AddR2Storage(services, configuration);
+                return StorageProvider.R2;
 
             default:
                 throw new InvalidOperationException(
-                    $"Storage:Provider '{configured}' is not recognised. Supported values: 'local'.");
+                    $"Storage:Provider '{configured}' is not recognised. Supported values: " +
+                    "'local' (development only) and 'r2'.");
         }
+    }
 
-        return services;
+    private static void AddR2Storage(IServiceCollection services, IConfiguration configuration)
+    {
+        var r2 = configuration.GetSection($"{StorageSettings.SectionName}:R2").Get<R2Settings>()
+                 ?? new R2Settings();
+
+        // Named individually rather than as one "R2 is misconfigured",
+        // because the failure is read at deploy time by someone who needs
+        // to know which secret they missed.
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(r2.BucketName)) missing.Add("Storage__R2__BucketName");
+        if (string.IsNullOrWhiteSpace(r2.ServiceUrl)) missing.Add("Storage__R2__ServiceUrl");
+        if (string.IsNullOrWhiteSpace(r2.AccessKeyId)) missing.Add("Storage__R2__AccessKeyId");
+        if (string.IsNullOrWhiteSpace(r2.SecretAccessKey)) missing.Add("Storage__R2__SecretAccessKey");
+
+        if (missing.Count > 0)
+            throw new InvalidOperationException(
+                $"Storage:Provider is 'r2' but {string.Join(", ", missing)} " +
+                (missing.Count == 1 ? "is" : "are") + " not set. Supply them through user secrets " +
+                "locally and environment variables in production. ServiceUrl is the S3 API endpoint " +
+                "(https://<account-id>.r2.cloudflarestorage.com), which is not the public URL images " +
+                "are read from — that one is Storage:PublicBaseUrl.");
+
+        if (!Uri.TryCreate(r2.ServiceUrl, UriKind.Absolute, out _))
+            throw new InvalidOperationException(
+                $"Storage:R2:ServiceUrl must be an absolute URL; got \"{r2.ServiceUrl}\".");
+
+        services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(
+            new BasicAWSCredentials(r2.AccessKeyId, r2.SecretAccessKey),
+            new AmazonS3Config
+            {
+                ServiceURL = r2.ServiceUrl,
+                // R2 exposes one endpoint for every bucket, so the bucket
+                // has to travel in the path rather than the hostname.
+                ForcePathStyle = true,
+                // R2 has no regions. The SDK still needs a region name to
+                // build the SigV4 signature, and "auto" is what Cloudflare
+                // documents.
+                AuthenticationRegion = "auto",
+            }));
+
+        services.AddSingleton<IFileStorage>(sp => new R2FileStorage(
+            sp.GetRequiredService<IAmazonS3>(),
+            r2.BucketName!,
+            sp.GetRequiredService<ILogger<R2FileStorage>>()));
     }
 
     /// <summary>

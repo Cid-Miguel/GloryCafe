@@ -1,5 +1,8 @@
 using System.Net;
 using GloryCafe.ApiTests.Infrastructure;
+using GloryCafe.Application.Common.Interfaces;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GloryCafe.ApiTests;
 
@@ -38,6 +41,44 @@ public class HealthCheckTests : ApiTestBase
         Assert.DoesNotContain("password", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Host=", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ApplicationDbContext", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A runtime image without tzdata starts cleanly, connects to
+    /// PostgreSQL cleanly, and reports Healthy — while every order, pickup
+    /// window and confirmation email fails, because all of them read the
+    /// clock. The database check alone said the instance was fine and the
+    /// platform kept sending it traffic. This is what makes that
+    /// deployment fail to go green instead.
+    ///
+    /// A broken clock rather than a broken timezone database, because the
+    /// developer machine and CI both have tzdata and neither can reproduce
+    /// the real cause. The failure mode is what matters here.
+    /// </summary>
+    [Fact]
+    public async Task Health_is_unhealthy_when_the_business_clock_fails()
+    {
+        using var factory = Fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.AddSingleton<IClock>(new UnresolvableTimeZoneClock())));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/health");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("Unhealthy", (await response.Content.ReadAsStringAsync()).Trim());
+    }
+
+    private sealed class UnresolvableTimeZoneClock : IClock
+    {
+        private static Exception Missing() =>
+            new TimeZoneNotFoundException("The time zone ID 'Australia/Brisbane' was not found on the local computer.");
+
+        public DateTime UtcNow => throw Missing();
+
+        public DateOnly TodayInBusinessTimeZone => throw Missing();
+
+        public DateTime ToBusinessTime(DateTime utc) => throw Missing();
     }
 
     /// <summary>

@@ -144,6 +144,91 @@ public class StartupConfigurationGuardTests
         Assert.Contains("Storage:Provider", exception.ToString());
     }
 
+    /// <summary>
+    /// Runs the guard the way a deployment hits it. Every other test here
+    /// runs as "Testing", where local storage is deliberately permitted —
+    /// so the production behaviour needs the environment moved out from
+    /// under it. The fixture's other variables already satisfy the rest of
+    /// the guards, so only the one under test can trip.
+    /// </summary>
+    private static Exception? ProductionStartupFailureWith(params (string Key, string? Value)[] overrides)
+    {
+        var applied = new List<(string Key, string? Original)>
+        {
+            ("ASPNETCORE_ENVIRONMENT", Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")),
+        };
+        Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Production");
+
+        foreach (var (key, value) in overrides)
+        {
+            applied.Add((key, Environment.GetEnvironmentVariable(key)));
+            Environment.SetEnvironmentVariable(key, value);
+        }
+
+        var factory = new WebApplicationFactory<Program>();
+        try
+        {
+            return Record.Exception(() => _ = factory.Services);
+        }
+        finally
+        {
+            try { factory.Dispose(); } catch { /* ignored */ }
+            foreach (var (key, original) in applied)
+                Environment.SetEnvironmentVariable(key, original);
+        }
+    }
+
+    /// <summary>
+    /// Local storage in a deployment does not fail. It works perfectly
+    /// until the next redeploy, and then every photo the owner uploaded is
+    /// gone while the database still references all of them.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("local")]
+    public void Refuses_to_start_on_local_storage_outside_development(string? provider)
+    {
+        var exception = ProductionStartupFailureWith(("Storage__Provider", provider));
+
+        Assert.NotNull(exception);
+        Assert.Contains("does not survive a redeploy", exception.ToString());
+    }
+
+    /// <summary>
+    /// Named one by one, because this is read at deploy time by someone
+    /// who needs to know which secret they missed — not that "R2 is
+    /// misconfigured".
+    /// </summary>
+    [Fact]
+    public void Naming_object_storage_without_its_secrets_names_every_missing_one()
+    {
+        var exception = ProductionStartupFailureWith(
+            ("Storage__Provider", "r2"),
+            ("Storage__R2__BucketName", null),
+            ("Storage__R2__ServiceUrl", null),
+            ("Storage__R2__AccessKeyId", null),
+            ("Storage__R2__SecretAccessKey", null));
+
+        Assert.NotNull(exception);
+
+        var message = exception.ToString();
+        Assert.Contains("Storage__R2__BucketName", message);
+        Assert.Contains("Storage__R2__ServiceUrl", message);
+        Assert.Contains("Storage__R2__AccessKeyId", message);
+        Assert.Contains("Storage__R2__SecretAccessKey", message);
+    }
+
+    [Fact]
+    public void Object_storage_with_its_secrets_starts_in_production()
+    {
+        Assert.Null(ProductionStartupFailureWith(
+            ("Storage__Provider", "r2"),
+            ("Storage__R2__BucketName", "glorycafe-images"),
+            ("Storage__R2__ServiceUrl", "https://example.r2.cloudflarestorage.com"),
+            ("Storage__R2__AccessKeyId", "placeholder-key-id"),
+            ("Storage__R2__SecretAccessKey", "placeholder-secret")));
+    }
+
     [Fact]
     public void Refuses_to_start_with_a_short_signing_key()
     {

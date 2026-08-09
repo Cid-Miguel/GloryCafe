@@ -20,10 +20,16 @@ public class SecurityHeadersMiddleware
     private readonly RequestDelegate _next;
     private readonly string? _publicAssetPrefix;
 
-    public SecurityHeadersMiddleware(RequestDelegate next, string? publicAssetPrefix = null)
+    /// <param name="publicAssetPrefix">
+    /// Empty means this app serves no public assets. Empty rather than
+    /// null because UseMiddleware resolves constructor arguments by their
+    /// runtime type, and a null argument matches nothing — passing one
+    /// fails at startup with "a suitable constructor could not be located".
+    /// </param>
+    public SecurityHeadersMiddleware(RequestDelegate next, string publicAssetPrefix)
     {
         _next = next;
-        _publicAssetPrefix = publicAssetPrefix;
+        _publicAssetPrefix = string.IsNullOrEmpty(publicAssetPrefix) ? null : publicAssetPrefix;
     }
 
     public Task Invoke(HttpContext context)
@@ -77,5 +83,5 @@ public static class SecurityHeadersMiddlewareExtensions
     public static IApplicationBuilder UseSecurityHeaders(
         this IApplicationBuilder app,
         string? publicAssetPrefix = null)
-        => app.UseMiddleware<SecurityHeadersMiddleware>(publicAssetPrefix);
+        => app.UseMiddleware<SecurityHeadersMiddleware>(publicAssetPrefix ?? string.Empty);
 }

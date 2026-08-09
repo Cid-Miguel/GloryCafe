@@ -256,7 +256,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // "the process is alive" is not the question worth answering.
 // (GC-007 · I1)
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<ApplicationDbContext>("database");
+    .AddDbContextCheck<ApplicationDbContext>("database")
+    .AddCheck<BusinessTimeZoneHealthCheck>("business-timezone");
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
@@ -269,10 +270,10 @@ var webRootPath = string.IsNullOrWhiteSpace(builder.Environment.WebRootPath)
     ? Path.Combine(builder.Environment.ContentRootPath, "wwwroot")
     : builder.Environment.WebRootPath;
 
-builder.Services.AddStorage(
+var storageProvider = builder.Services.AddStorage(
     builder.Configuration,
     webRootPath,
-    builder.Environment.IsDevelopment());
+    builder.Environment.EnvironmentName);
 
 var app = builder.Build();
 
@@ -291,7 +292,11 @@ app.UseForwardedHeaders();
 // before anything downstream — including the handler itself — can fail.
 // The callback, not this position, is what makes the headers survive
 // the handler's Response.Clear(); see SecurityHeadersMiddleware.
-app.UseSecurityHeaders(publicAssetPrefix: "/uploads");
+// Only local storage serves assets from this origin. On R2 the images
+// come from the bucket's own domain and nothing here is public, so the
+// cross-origin relaxation would be a hole with no purpose.
+app.UseSecurityHeaders(
+    publicAssetPrefix: storageProvider == StorageProvider.Local ? "/uploads" : null);
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -305,21 +310,29 @@ else
 
 app.UseHttpsRedirection();
 
-// The same root the storage writes to. Deriving it independently meant a
-// customised WebRootPath would have images saved in one directory and
-// served from another — silently, since both paths exist.
-var uploadsPath = Path.Combine(webRootPath, "uploads");
-Directory.CreateDirectory(uploadsPath);
-app.UseStaticFiles(new StaticFileOptions
+// Static file serving exists only to support local storage. With R2 the
+// bucket serves its own objects, this application never handles an image
+// request, and the whole block goes away — which is how S7 stops being a
+// thing to get right rather than a thing to remember. (GC-007 · S7)
+if (storageProvider == StorageProvider.Local)
 {
-    FileProvider = new PhysicalFileProvider(uploadsPath),
-    RequestPath = "/uploads",
-    OnPrepareResponse = ctx =>
+    // The same root the storage writes to. Deriving it independently meant
+    // a customised WebRootPath would have images saved in one directory
+    // and served from another — silently, since both paths exist.
+    var uploadsPath = Path.Combine(webRootPath, "uploads");
+    Directory.CreateDirectory(uploadsPath);
+
+    app.UseStaticFiles(new StaticFileOptions
     {
-        ctx.Context.Response.Headers["Cache-Control"] = "public,max-age=2592000";
-        ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    }
-});
+        FileProvider = new PhysicalFileProvider(uploadsPath),
+        RequestPath = "/uploads",
+        OnPrepareResponse = ctx =>
+        {
+            ctx.Context.Response.Headers["Cache-Control"] = "public,max-age=2592000";
+            ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        }
+    });
+}
 
 app.UseRouting();
 app.UseCors(CorsPolicyName);

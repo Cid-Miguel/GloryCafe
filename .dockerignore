@@ -1,0 +1,37 @@
+# Keeping the build context small is the least of it. The real job here is
+# making sure nothing secret or machine-specific can be copied into a
+# layer, where it would survive in the image even if a later step deleted
+# it.
+
+**/appsettings.Development.json
+**/appsettings.*.Local.json
+**/*.user
+**/.env
+**/.env.*
+**/secrets.json
+
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/TestResults/
+
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+
+# Tests are not published and their fixtures pull in Testcontainers.
+glorycafe-api/tests/
+
+# The frontend is built and hosted separately.
+glorycafe-frontend/
+
+docs/
+*.md
+!README.md
+
+**/Dockerfile
+**/.dockerignore
+**/wwwroot/uploads/
