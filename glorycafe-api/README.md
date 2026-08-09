@@ -1,7 +1,7 @@
 # Glory Cafe API
 
 Backend for **Glory Cafe** (Brisbane, QLD) — online ordering, admin
-panel, real-time order notifications. ASP.NET Core 9 with Clean
+panel, real-time order notifications. ASP.NET Core 10 with Clean
 Architecture (Domain / Application / Infrastructure / API).
 
 The web client lives alongside this API in the same monorepo, under
@@ -9,19 +9,20 @@ The web client lives alongside this API in the same monorepo, under
 
 ## Stack
 
-- **Runtime:** .NET 9
+- **Runtime:** .NET 10 (SDK pinned in `global.json`)
 - **DB:** PostgreSQL 18 (via Npgsql + EF Core)
 - **Auth:** JWT (BCrypt password hashing)
 - **Real-time:** SignalR
 - **Validation:** FluentValidation + MediatR pipeline
-- **Storage:** local filesystem under `wwwroot/uploads` (swap to
-  S3/Cloudinary when going to production)
+- **Storage:** Cloudflare R2 in production, local disk in development
+  (`Storage:Provider`)
+- **Observability:** Serilog (JSON to stdout) + Sentry
 
 ## Local setup
 
 ### 1. Install prerequisites
 
-- .NET 9 SDK
+- .NET 10 SDK (or let `global.json` tell you which)
 - PostgreSQL 18 (running locally on port 5432)
 
 ### 2. Restore tools and packages
@@ -67,29 +68,44 @@ first login forces a password change before the dashboard opens.
 In production the same keys are read from environment variables.
 .NET maps double-underscores to colons:
 
-| Setting | Env var |
-|---|---|
-| `ConnectionStrings:DefaultConnection` | `ConnectionStrings__DefaultConnection` |
-| `Jwt:SigningKey` | `Jwt__SigningKey` |
-| `AdminSeed:Password` | `AdminSeed__Password` |
+| Setting | Env var | Scope |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | `ConnectionStrings__DefaultConnection` | everywhere |
+| `Jwt:SigningKey` | `Jwt__SigningKey` | everywhere |
+| `Storage:R2:*` | `Storage__R2__*` | production |
+| `Sentry:Dsn` | `Sentry__Dsn` | production |
+| `AdminSeed:Password` | — | **development only** |
 
-Render / Fly.io / Azure App Service all expose these as plain env
-vars in the dashboard. Never bake secrets into the container image
-or `appsettings.Production.json` (that file is gitignored on purpose).
+`AdminSeed:Password` is deliberately absent from the production column.
+Seeding runs only in Development, so setting it on a deployed instance
+does nothing — and a fresh production database therefore has no admin at
+all. Creating the first one is a manual step; the procedure is in
+[`../docs/RUNBOOK.md`](../docs/RUNBOOK.md).
+
+Deployment is Fly.io (`fly secrets set`); see
+[`../docs/DECISIONS.md`](../docs/DECISIONS.md) D-002. Never bake secrets
+into the container image or an `appsettings.Production.json`.
 
 ## Branching
 
-- `main` — the only branch in the consolidated monorepo; no `develop`
-  branch currently exists.
+- `develop` — active work.
+- `main` — behind `develop`.
 
 ## Documentation
 
-Each slice has its own design doc under `docs/`:
+The per-slice design docs were removed: they described a codebase that no
+longer exists, and stale documentation is worse than none because an agent
+believes it and acts on it. Git history has them if anyone needs the
+archaeology.
 
-- `docs/SETUP.md` — Phase 1: solution skeleton
-- `docs/PHASE2.md` — Phase 2: entities and first migration
-- `docs/PHASE3.md` — Phase 3: public API + security middleware
-- `docs/PHASE4-*.md` — Phase 4: admin auth, inventory, orders, seed, SignalR
-- `docs/PHASE5-DAILY-ORDER-NUMBER.md` — daily order number with advisory lock
-- `docs/PHASE6-FORCED-PASSWORD-ROTATION.md` — forced first-login password change + secrets management
-- `docs/PHASE6-EMAIL-CONFIRMATION.md` — order confirmation email (Resend + logging fallback)
+What replaced them, all under [`../docs/`](../docs/):
+
+- [`ARCHITECTURE.md`](../docs/ARCHITECTURE.md) — layer boundaries, the order
+  lifecycle, the daily-number mechanism, the money rules, and what is
+  deliberately absent.
+- [`RUNBOOK.md`](../docs/RUNBOOK.md) — deploy, rollback, migrations, secrets,
+  logs, and what to do at 6am.
+- [`CURRENT-STATE.md`](../docs/CURRENT-STATE.md) — what works, what is only
+  believed to work, and what is still open.
+- [`DECISIONS.md`](../docs/DECISIONS.md) — standing product and infrastructure
+  decisions, with their reasons.

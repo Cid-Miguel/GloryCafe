@@ -2,13 +2,12 @@
 
 ## Task Information
 
-**Task ID:** GC-004  
-**Sprint:** Sprint 2 — Order Integrity  
-**Status:** Planned  
-**Project:** Glory Cafe  
-**Planner / Auditor:** Codex  
-**Implementer:** Claude Code  
-**Reviewer:** ChatGPT  
+**Task ID:** GC-004
+**Sprint:** Sprint 2 — Order Integrity
+**Status:** Entregada (commit 1fdde7a) **Project:** Glory Cafe
+**Planner / Auditor:** Codex
+**Implementer:** Claude Code
+**Reviewer:** ChatGPT
 
 ---
 

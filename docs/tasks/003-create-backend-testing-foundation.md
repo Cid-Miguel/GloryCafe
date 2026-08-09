@@ -6,9 +6,7 @@
 
 **Sprint:** Sprint 1 – Software Confidence
 
-**Status:** Planned
-
-**Owner:** Claude Code
+**Status:** Entregada (commit 05c4c13) **Owner:** Claude Code
 
 **Reviewer:** ChatGPT
 

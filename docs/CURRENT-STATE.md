@@ -1,193 +1,191 @@
 # Glory Cafe — Estado actual
 
-Fecha: 2026-08-08
-Rol: Auditor técnico (solo lectura) + Implementer para la Fase 0
-Alcance: auditoría completa de backend, frontend y documentación, contrastada con una
-revisión independiente de Codex.
+Fecha: 2026-08-09
+Alcance: estado del proyecto al cierre de la **Fase 2**.
 
-Reemplaza por completo la auditoría del 2026-08-02, que quedó obsoleta en tres puntos
-centrales (afirmaba un solo commit, ningún proyecto de tests, y `dotnet test` sin encontrar
-nada — las tres cosas ya no son ciertas).
-
-No se modificó código de producción. No se aplicaron migraciones. No se levantaron servidores.
+Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
+Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
 
 ---
 
 ## Cómo leer este archivo
 
-- **Funciona** — verificado en esta sesión o previamente y sin cambios desde entonces.
-- **Falla** — roto o ausente contra un objetivo declarado del proyecto.
-- **No verificado** — presente en el código pero no ejercitado en esta sesión.
+- **Funciona** — verificado ejecutándolo, no leyéndolo.
+- **Falla** — roto o ausente contra un objetivo declarado.
+- **No verificado** — implementado y con tests, pero nunca ejercitado contra la cosa real.
 - **Riesgo** — funciona hoy, falla al desplegar o bajo condiciones reales.
 
-Los identificadores `S#` (seguridad), `C#` (corrección) e `I#` (infraestructura) son los mismos
-que usa el plan de finalización.
+Los identificadores `S#` (seguridad), `C#` (corrección) e `I#` (infraestructura) son los de la
+auditoría original y del plan de finalización.
+
+**La distinción entre "Funciona" y "No verificado" es la parte importante de este archivo.**
+La Fase 2 produjo tres defectos que pasaron una suite de tests entera en verde y solo
+aparecieron al ejecutar el artefacto real. Están descritos en la sección 6 porque explican por
+qué esa columna existe.
 
 ---
 
-## 1. Repositorio y git — **Funciona**
+## 1. Repositorio — **Funciona**
 
-- Rama `main`, **1 commit por delante de `origin/main`** (`1b8d77b` sin publicar).
-- Seis commits. El primero (`b63317a`) trajo el producto entero en 195 archivos y 17.381
-  líneas, así que **no hay historial por funcionalidad de las Fases 1–6**; los documentos de
-  fase son el único registro de cómo evolucionó el código.
-- Árbol limpio salvo `task1.md` (sin trackear, es la petición del dueño que originó esta
-  auditoría).
-- Sin artefactos de build ni de IDE trackeados (`git ls-files` no devuelve nada bajo `.vs/`,
-  `bin/`, `obj/`, `node_modules/`, `dist/`).
-- Sin secretos commiteados. `appsettings.json` tiene los cuatro valores sensibles como cadenas
-  vacías; `appsettings.Development.json` y `.env` están correctamente ignorados y confirmados
-  como no trackeados.
+- Rama de trabajo: `develop`, publicada en `origin`. `main` va por detrás.
+- 13 commits. Las Fases 1 y 2 sí tienen historial por funcionalidad, a diferencia de las
+  Fases 1–6 originales que llegaron en un único commit de 195 archivos.
+- Sin secretos commiteados (verificado por búsqueda antes del primer push).
+- El repositorio es **público** en `github.com/Cid-Miguel/GloryCafe`.
 
-## 2. Estructura — **Funciona**
+## 2. Backend — **Funciona**
 
-Monorepo: `glorycafe-api/` (6 proyectos: Domain, Application, Infrastructure, API, Tests,
-IntegrationTests) + `glorycafe-frontend/` + `docs/`. Las rutas de `AGENTS.md` ya coinciden con
-las carpetas reales (se corrigió en `5edccb8`).
+.NET 10 LTS, SDK fijado en `global.json` (10.0.204). EF Core 10, Npgsql 10, PostgreSQL 18.
+Build limpio en Release con `-warnaserror`.
 
-## 3. Backend — **Funciona** (no reconstruido en esta sesión)
+6 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
 
-Build y tests **no se re-ejecutaron en esta sesión** por estar en modo de solo lectura. La
-revisión independiente de Codex reporta `dotnet test` con **23 tests en verde**, y el conteo
-estático coincide (17 unitarios + 6 de integración). Tratar como "verificado por terceros, no
-re-ejecutado aquí".
+## 3. Frontend — **Funciona**
 
-Implementado y leído en código: menú público, carrito, creación de pedido con precios de
-servidor, numeración diaria con advisory lock, email de confirmación, login admin, rotación
-forzada de contraseña, CRUD de productos y categorías, subida de imágenes, tablero de pedidos
-con máquina de estados `Pending → Preparing → Ready → Completed`, y push por SignalR del evento
-`orderCreated`.
+React 19, TypeScript con `strict` **y** `noUncheckedIndexedAccess`, Vite 8, Tailwind v4.
+Lint, type check y build en verde. `npm audit`: **0 vulnerabilidades**.
 
-## 4. Frontend — **Funciona** (no reconstruido en esta sesión)
+Carga inicial del cliente: **349 kB** (111 kB comprimido), frente a 436 kB antes de la Fase 2.
+`@microsoft/signalr` y todo el panel de administración se cargan bajo demanda.
 
-30 archivos fuente. Rutas públicas y de admin completas salvo pago. Lint y build pasaban en la
-auditoría anterior y no hubo cambios de código desde entonces.
+## 4. Tests — **Funciona**
 
-## 5. Tests — **Funciona parcialmente**
+**230 tests en verde**: 74 unitarios, 6 de integración, 150 a nivel HTTP.
 
-Existen dos proyectos y cubren bien lo que cubren: `OrderPricingTests` (9 casos sobre precios,
-snapshots y consolidación de duplicados), `CreateOrderCommandValidatorTests`,
-`BcryptPasswordHasherTests`, y `CreateOrderIntegrationTests` (6 casos contra PostgreSQL real vía
-Testcontainers).
+Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
+`GloryCafeApiFixture` arranca el `Program.cs` real con el `AddInfrastructure` de producción
+contra PostgreSQL en Testcontainers — el cableado de DI, que era lo único sin ejercitar, ahora
+es lo que más se ejercita.
 
-**Lo que no cubren, y es lo que importa (I7):**
+Frontend: **cero tests**. Sin vitest, sin testing-library, sin Playwright. Planificado para la
+Fase 3.
 
-- Cero tests a nivel HTTP. No hay `WebApplicationFactory` ni `Microsoft.AspNetCore.Mvc.Testing`.
-- **Cero tests de autenticación o autorización.** Nada afirma que `/api/admin/*` devuelva 401
-  sin token.
-- La máquina de estados de pedidos — la regla de negocio más crítica — no tiene ningún test.
-- Sin tests de concurrencia del asignador de número diario.
-- `IntegrationTestBase` arma un `ServiceCollection` a mano en vez de llamar a `AddInfrastructure`,
-  así que **el cableado de DI de producción es lo único que nunca se ejercita** — justo lo que
-  más probable se rompe al subir de versión.
+## 5. CI — **Funciona**
 
-Frontend: **cero tests.** Sin vitest, sin testing-library, sin playwright.
+`.github/workflows/ci.yml`, en cada push y PR a `main` y `develop`. Primera ejecución en verde.
 
-## 6. Dependencias — **Riesgo**
+Tres jobs: backend (build con `-warnaserror`, suite, compuerta de migraciones), frontend
+(`npm ci`, lint, build, audit bloqueante en `high`), y **contenedor** — que construye la imagen,
+aplica las migraciones tal como las invoca `release_command`, arranca contra un PostgreSQL real y
+comprueba que `/health`, `/api/products` y `/api/shop/status` responden 200.
 
-`npm audit` (ejecutado 2026-08-08): **10 vulnerabilidades (1 baja, 9 altas).** La relevante en
-producción es `react-router` 7.14.2 — DoS no autenticado por route matching ineficiente.
-`vite` y `ws` son solo de desarrollo. Hay corrección disponible vía `npm audit fix`.
+Ese tercer job existe por los defectos de la sección 6.
 
-## 7. Seguridad — **Riesgo**
+## 6. Lo que solo apareció al ejecutar — **léase antes de confiar en un test en verde**
 
-No hay un hueco catastrófico. Hay **un** agujero de autenticación real y un grupo de problemas
-que **se activan exactamente al desplegar** — hoy son inofensivos porque todo corre en localhost.
+Tres defectos de la Fase 2 pasaron la suite completa y habrían llegado a producción:
 
-| ID | Hallazgo |
+| Defecto | Qué habría pasado |
 |---|---|
-| S1 | `MustChangePassword` se valida **solo en React** (`RequireAuth.tsx`). El JWT del login es plenamente privilegiado y ningún endpoint admin comprueba el flag. Es el único hueco de auth real. |
-| S3 | `UseForwardedHeaders()` sin limpiar `KnownProxies`/`KnownNetworks`. Detrás de cualquier proxy real los tres rate limiters colapsan en un solo cubo → el login queda a 5/min para todo internet. |
-| S5 | `InitializeDatabaseAsync()` migra y siembra un admin en **todos** los entornos, incluido producción, en cada arranque. |
-| S6 | El chequeo de WebP solo valida `"RIFF"` en los bytes 0–3, no el FourCC `WEBP` del offset 8 → un AVI o WAV pasa como `.webp`. La extensión sale del `Content-Type` declarado por el cliente. |
-| S7 | `/uploads` se sirve antes de `UseRouting`/`UseCors`/`UseRateLimiter`/`UseAuthentication`, y `Cross-Origin-Resource-Policy: same-origin` es global → **las fotos de productos no se verán en producción.** |
-| S8 | `LoggingEmailSender`, que es el proveedor **por defecto**, loguea nombre del cliente y contenido del pedido en nivel Information. PII en los logs. |
-| S9 | Cualquier `Email:Provider` distinto de `"resend"` cae en silencio a modo log — una errata en producción apaga el correo sin avisar. |
-| S2 | JWT en `localStorage`, sin refresh, sin revocación (`jti` se emite y se descarta), 60 min de vida. |
-| S4 | Oráculo de tiempo en el login (no se calcula un hash señuelo cuando el usuario no existe) y sin bloqueo por intentos fallidos. |
-| S10 | `AllowedHosts: "*"`, sin CSP, 401 sin `WWW-Authenticate`, `ValidAlgorithms` sin fijar. |
-| S11 | `UseExceptionHandler` corre antes de `UseSecurityHeaders` y limpia la respuesta → los 500 pierden todas las cabeceras de seguridad. |
+| La imagen chiseled no trae **tzdata** | La app arranca, `/health` dice *Healthy* porque solo consulta la base de datos, el menú se ve — y **todo pedido, ventana de recogida y email falla**, porque todos leen el reloj. Ninguna máquina de desarrollo ni runner de CI puede reproducirlo: todos tienen tzdata. |
+| `null` pasado a `UseMiddleware` | Con almacenamiento R2 la aplicación **no arrancaba**. 179 tests en verde y ninguno arrancaba la app configurada con R2. |
+| `release_command` reemplaza `CMD`, no `ENTRYPOINT` | El paso de migraciones habría ejecutado la API con un argumento suelto, y el despliegue habría continuado contra una base sin migrar. |
 
-**Buenas prácticas ya presentes:** precios recalculados en servidor con snapshots de nombre y
-precio, rate limiting por política, CORS con lista explícita (no `*`), HSTS, middleware de
-cabeceras de seguridad, fallo rápido si `Jwt:SigningKey` mide menos de 32 caracteres, BCrypt con
-work factor 12, validación de subida en tres capas, guardas contra path traversal en
-`LocalFileStorage`, y secretos fuera del repositorio.
+De ahí salieron dos guardas permanentes: el health check comprueba la zona horaria del negocio
+además de la base de datos, y el job de contenedor del CI arranca la imagen de verdad.
 
-## 8. Corrección — **Riesgo**
+Y de ahí sale la regla que conviene heredar: **un defecto de despliegue no se cierra leyendo
+código ni pasando tests, se cierra ejecutando el artefacto.**
 
-| ID | Hallazgo |
+## 7. Hallazgos de la auditoría — cerrados
+
+| ID | Cerrado en | Verificación |
+|---|---|---|
+| S1 | 1A | Claim `must_change_password` en el token y filtro de autorización sobre `AdminControllerBase`. Tests HTTP. |
+| S5 | 1A | El arranque no migra fuera de Development. El fixture lo afirma comprobando que `__EFMigrationsHistory` no existe; confirmado también en contenedor. |
+| C1 | 1A | Tabla `idempotency_keys` + filtro sobre `POST /api/orders`, y `try/catch` alrededor de la notificación. |
+| S8 | 1A y 2D | `Redact.Email` en los emisores, y en 2D la redacción de credenciales en logs y Sentry. |
+| C7 | 1B | `Shop:OpeningHours` + `PickupWindow`, con relojes fijados para que la suite no dependa del día. |
+| C8 | 1B | `IClock.ToBusinessTime`. Confirmado en contenedor: Brisbane 12:29 con UTC 02:29. |
+| C10 | 1B | `Order.PublicToken` + `GET /api/orders/{token}` anónimo y sin datos personales. |
+| C14 | 1B | Carrito con caducidad de 12 h y revalidación contra el catálogo vivo antes de enviar. |
+| C6, I13 | 1B | Validador usando `IClock`; página `/health` de React eliminada. |
+| S6 | 1C | Formato detectado por bytes, FourCC de WebP en el offset 8, extensión derivada de los bytes, dimensiones como `uint`. |
+| S9 | 1C | `Email:Provider` desconocido falla al arranque. |
+| C3, C12, C13 | 1C | Longitudes desde el dominio, tope de cantidad por producto con `long`, cuatro validadores nuevos. |
+| I3, I2 | 2A | .NET 10 y `global.json`. Los tests de auth de 1A validaron el salto de `IdentityModel` de veinte versiones menores. |
+| S10, S11 | 2B | HS256 fijado, `AllowedHosts` con fallo al arranque, `WWW-Authenticate` en el 401 del login, y cabeceras de seguridad que **sobreviven** al `Response.Clear()` del manejador de excepciones. |
+| S7 | 2C | Desaparecido de raíz: con R2 esta aplicación no sirve ninguna imagen y el bloque de archivos estáticos no se ejecuta. |
+| I4 | 2C | `R2FileStorage`. Verificado contra el bucket real subiendo, reemplazando y borrando. |
+| I8 | 2D | Serilog en JSON, Sentry, identificador de traza en cada respuesta. |
+| I1 | 1C y 2E | `/health` con comprobación de base de datos y zona horaria, y CI en cada push. |
+| I10 | 2F | `strict` + `noUncheckedIndexedAccess`, y el panel de administración diferido. |
+
+**Además, dos credenciales que la auditoría original no vio** (encontradas en 2D): el token
+público del pedido viaja en la ruta `/api/orders/{token}` y **es** la autorización de ese
+endpoint, y el JWT de administrador viaja en la query string de SignalR porque un handshake de
+WebSocket no admite cabecera `Authorization`. Ambas se redactan ahora en logs y en Sentry.
+Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el log completo.
+
+## 8. Hallazgos abiertos — **Riesgo**, ninguno era P0
+
+| ID | Estado |
 |---|---|
-| C1 | `NotifyOrderCreatedAsync` se llama tras el commit **sin try/catch** (el email sí está protegido). Un fallo del hub devuelve 500 con el pedido ya creado → el cliente reintenta → pedido duplicado. No hay idempotencia en `POST /api/orders`. |
-| C8 | El email de confirmación usa `ToLocalTime()` — zona horaria del servidor, no `Australia/Brisbane`. Hoy es latente solo porque la máquina de desarrollo está en Brisbane; en un servidor UTC todos los correos salen con 10 horas de diferencia. |
-| C10 | No existe `GET /api/orders/{id}` público. `OrderConfirm.tsx` lee el total y el número de `useLocation().state`, así que F5 o compartir el link deja la confirmación en blanco. |
-| C14 | El carrito persiste **precios** en localStorage sin caducidad. El total mostrado puede diferir del que cobra el servidor, y la discrepancia solo aparece tras confirmar. Tampoco se revalida disponibilidad antes de enviar. |
-| C7 | Sin validación de horarios de apertura: solo se acota el retiro a +10 min .. +24 h. Se acepta un pedido para domingo a las 3am. |
-| C2 | Sin token de concurrencia en `Order` ni `Product`. El toggle de disponibilidad hace un PUT completo de lectura-modificación-escritura que pisa ediciones concurrentes y **convierte una descripción null en `""`**. |
-| C9 | Solo existe el evento `orderCreated`. No hay notificación ni email al cambiar de estado: el cliente nunca se entera de que su pedido está listo. |
-| C5 | Sin paginación en ningún lado. `GET /api/admin/orders` devuelve el historial completo. |
-| C3 | El validador de nombre de producto permite 200 caracteres; la columna es `varchar(150)` → 500 en vez de 400. |
-| C6 | `CreateOrderCommandValidator` usa `DateTime.UtcNow` mientras el handler usa `IClock`. |
-| C13 | Faltan validadores en `DeleteCategory`, `DeleteProduct`, `SetProductImage` y `UpdateOrderStatus`. |
-| C11 | `OrderStatus.Paid` es inalcanzable: no está en la tabla de transiciones ni en `NEXT_STATUS`. Se resuelve al integrar Stripe, no antes. |
-| C12 | La consolidación de productos duplicados en `OrderPricing` puede superar el tope de 99 por línea que impone el validador. |
-| C4 | `GET /api/products` no filtra `IsAvailable`. Es cosmético: **el servidor ya rechaza productos no disponibles al ordenar** (`OrderPricing.cs:63-82`). |
+| S2 | JWT en `localStorage` vía `persist`, sin refresh ni revocación. Fase 3. |
+| S4 | Sin bloqueo por intentos fallidos ni hash señuelo en el login. Fase 3. |
+| C2 | Sin token de concurrencia. El toggle de disponibilidad sigue pisando ediciones concurrentes. Fase 3. |
+| C5 | Sin paginación en ningún endpoint. Fase 3. |
+| C9 | Solo existe el evento `orderCreated`; el cliente no se entera de que su pedido está listo. Fase 3. |
+| C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
+| C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
+| I12 | Sin SEO ni Open Graph ni JSON-LD. Fase 3, y **depende del dominio**. |
 
-## 9. Infraestructura y proceso — **Falla**
+## 9. Compuertas de despliegue — **Falla hasta que se desplieguen**
 
-- **I1 — Sin CI y sin despliegue.** `glorycafe-api/.github/workflows/` es un directorio **vacío**
-  (y por tanto ni siquiera trackeado). No hay Dockerfile, docker-compose ni manifiesto de
-  despliegue en ningún punto del repositorio.
-- **I3 — .NET 9 pierde soporte el 2026-11-10**, dentro de tres meses. .NET 10 es LTS.
-- **I2 — Sin `global.json`**: la selección de SDK es ambiental (hay 9.0.312, 9.0.316 y 10.0.204
-  instalados).
-- **I8 — Sin observabilidad**: sin logging estructurado, sin métricas, sin rastreo de errores, y
-  **sin endpoint de health** (`/health` es una página de React, no un endpoint de API — y hace
-  falta para que cualquier PaaS enrute tráfico).
-- **I4 — Almacenamiento local** en `wwwroot/uploads`, que no sobrevive a un redeploy en un PaaS
-  con filesystem efímero. `IFileStorage` existe pero no hay implementación de S3/R2.
-- **I10 — `strict` está desactivado** en el tsconfig del frontend (se quitó de la plantilla de
-  Vite). Sin code splitting: `@microsoft/signalr` y todas las páginas de admin viajan en el
-  bundle inicial del cliente.
-- **I12 — Sin SEO**: un solo título y meta para toda la SPA, sin Open Graph (y el canal principal
-  del negocio es Instagram, donde el link renderiza una tarjeta vacía), sin JSON-LD de negocio
-  local pese a tener dirección, horarios y menú a mano.
-- **I13** — La ruta `/health` de React es pública, indexable, y muestra `Error.message` crudo.
+Ninguna se puede cerrar sin desplegar de verdad. Están anotadas también en `fly.toml`.
 
-## 10. Documentación — **Riesgo**
+- **S3 — sigue abierto.** `ForwardedHeaders` no confía en ningún proxy, así que detrás del de
+  Fly cada petición compartiría una sola partición de rate limit y el login quedaría a 5/min
+  para todo internet. Hay que poblar `ForwardedHeaders__KnownProxies` con el rango real de Fly y
+  verificarlo con un `X-Forwarded-For` falsificado.
+- **La cabecera `Host` del health check** de `fly.toml` es una suposición razonada. Si no coincide
+  con la que envía el verificador de Fly, `AllowedHosts` la rechaza con 400 y el despliegue nunca
+  se pone verde — por un motivo que no se parece en nada a un problema de filtrado de hosts.
+- **`deploy.yml` nunca se ha ejecutado.** No existe la aplicación en Fly ni el token. Es
+  `workflow_dispatch` a propósito: automatizar un push a producción antes de que alguien haya
+  visto ocurrir un despliegue es cómo el primero se convierte en el primer incidente.
 
-27 archivos markdown, ~6.350 líneas, contra 12 archivos de test. Varios documentos **mienten de
-forma accionable**:
+## 10. No verificado
 
-- `glorycafe-api/docs/SETUP.md` y `PHASE4-AUTH.md` indican poner la cadena de conexión, una clave
-  JWT real y la contraseña del admin dentro de `appsettings.Development.json`, y referencian un
-  `appsettings.Development.example.json` **que no existe**. Seguirlos reintroduce secretos en
-  configuración. Lo revirtió `PHASE6-FORCED-PASSWORD-ROTATION.md`, pero los originales siguen ahí.
-- Un comentario en `glorycafe-api/.gitignore` y `PHASE6-FORCED-PASSWORD-ROTATION.md` §2 afirman
-  que `appsettings.Development.json` "está commiteado". No lo está: el `.gitignore` raíz lo ignora.
-- Cinco documentos dan Stripe por hecho o inminente. **No existe una línea de código de Stripe**,
-  solo la columna `Order.StripePaymentIntentId`.
-- `PHASE2.md` documenta un enum `OrderStatus` con `Cancelled` que ya no existe.
-- `PHASE5-ADMIN-AUTH-ORDERS.md` y `PHASE5-ADMIN-REALTIME.md` remiten a
-  `project_cafe_deploy_security_todo.md`, **archivo ausente del repositorio**.
-- Las tareas 003, 004 y 005 siguen marcadas `Status: Planned` aunque las tres se entregaron.
+- **El error boundary del frontend nunca ha renderizado.** Nada en la aplicación lanza a
+  demanda, así que verlo exige romper algo a propósito.
+- **El frontend no tiene tests.** Lint, tipos y build coinciden, y las clases de Tailwind se
+  comprobaron contra el CSS compilado, pero nada afirma comportamiento.
 
-Una documentación obsoleta es peor que ninguna, porque un agente de IA se la cree y actúa sobre
-ella. La purga completa está planificada para la Fase 3, **después** de que el código y el CI
-estén en verde. Como mitigación inmediata, `SETUP.md` y `PHASE4-AUTH.md` — los dos únicos que dan
-instrucciones activamente dañinas sobre secretos — llevan ya un aviso al inicio que remite al
-procedimiento vigente.
+Sentry **sí** quedó verificado de punta a punta el 2026-08-09: se detuvo PostgreSQL, se provocó
+un 500 real en `/api/orders/{token}`, y el evento llegó a Sentry con la URL como
+`/api/orders/REDACTED`. Eso confirma las dos mitades que faltaban — que el SDK envía y que
+`BeforeSend` se ejecuta sobre un evento real.
 
-## 11. Higiene del entorno local — **Riesgo**
+## 11. Documentación — **Funciona**
 
-Existe una carpeta `C:\Users\Miguel S\Documents\GloryCafe` que contiene **solo un `.git` vacío**:
-sin commits, sin remote, rama `master`. No es este proyecto y no tiene nada que perder. Es una
-trampa: quien la abra —o un agente al que se le diga "trabaja en GloryCafe"— encuentra un
-repositorio vacío y podría empezar a crear archivos ahí.
+Purgada el 2026-08-09. **18 archivos, 4.500 líneas eliminadas** — el markdown del repositorio
+pasó de 7.253 a unas 2.750 líneas.
 
-El proyecto real es `C:\Users\Miguel S\Documents\CLAUDE\GloryCafeProject`.
-**Recomendación: borrar la carpeta huérfana.** No se hizo en esta sesión porque `AGENTS.md`
-prohíbe borrar sin instrucción explícita.
+Se borraron los 10 `PHASE*.md` del backend, los 7 del frontend y `SETUP.md`. Describían un
+código que ya no existe: un `OrderStatus.Cancelled` eliminado, cinco documentos que daban Stripe
+por hecho, y —lo peor— `SETUP.md` y `PHASE4-AUTH.md` **indicaban poner secretos en
+`appsettings.Development.json`**. Llevaban un aviso desde la Fase 0, pero el contenido dañino
+seguía ahí y un aviso no impide que alguien siga leyendo. El historial de git los conserva.
+
+En su lugar hay dos documentos que el código no puede sustituir:
+
+- **`docs/ARCHITECTURE.md`** — las fronteras entre capas, el ciclo de vida del pedido, el
+  mecanismo del número diario, las reglas del dinero, por qué la base guarda claves y no URLs, y
+  qué se decidió deliberadamente no construir.
+- **`docs/RUNBOOK.md`** — desplegar, volver atrás, migraciones, secretos, dónde están los logs y
+  qué hacer a las 6am. Encabezado con un aviso de que **nada de él se ha ejecutado todavía**,
+  porque un runbook que finge estar probado es peligroso justo a la hora en que se usa.
+
+Los README de backend y frontend ya no apuntan a archivos borrados, y sus datos de stack están
+al día.
+
+Las tareas 003–005 ya no dicen `Status: Planned`: dicen `Entregada` con su commit.
+
+**Queda pendiente:** `AI-TEAM-WORKFLOW.md` sigue en 256 líneas cuando el propio plan sugería
+recortarlo a unas 60 — los cuatro prompts enlatados son la parte que menos aporta. Y las cuatro
+tareas de `docs/tasks/003-006` suman ~1.140 líneas de proceso para justificar unos tests; a
+diferencia de los PHASE **no mienten**, solo son largas.
 
 ---
 
@@ -195,32 +193,39 @@ prohíbe borrar sin instrucción explícita.
 
 | # | Área | Estado |
 |---|---|---|
-| 1 | Repositorio y git | Funciona |
-| 2 | Estructura | Funciona |
-| 3 | Backend | Funciona (no re-ejecutado aquí) |
-| 4 | Frontend | Funciona (no re-ejecutado aquí) |
-| 5 | Tests | Funciona parcialmente (sin HTTP, sin auth, sin máquina de estados) |
-| 6 | Dependencias | Riesgo (9 altas, `react-router` afecta producción) |
-| 7 | Seguridad | Riesgo (S1 real; S3/S5/S7 se activan al desplegar) |
-| 8 | Corrección | Riesgo (C1, C8, C10, C14, C7 bloquean el lanzamiento) |
-| 9 | Infraestructura | Falla (sin CI, sin despliegue, sin observabilidad) |
-| 10 | Documentación | Riesgo (varias instrucciones activamente dañinas) |
+| 1 | Repositorio | Funciona |
+| 2 | Backend | Funciona |
+| 3 | Frontend | Funciona |
+| 4 | Tests | Funciona (230; frontend sin cobertura) |
+| 5 | CI | Funciona |
+| 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
+| 8 | Hallazgos P1 | Riesgo, ninguno bloquea el lanzamiento |
+| 9 | Compuertas de despliegue | Falla hasta desplegar |
+| 10 | Verificación | Sentry y R2 cerrados; error boundary y frontend sin ejercitar |
+| 11 | Documentación | Funciona (4.500 líneas eliminadas; ARCHITECTURE y RUNBOOK escritos) |
 
-**Veredicto:** el proyecto está **mejor construido de lo que está desplegado**. Lo difícil y
-sutil está bien resuelto — precios de servidor con snapshots, advisory lock con índice único de
-respaldo, Testcontainers. Lo aburrido y obligatorio no existe. La distancia entre "23 tests pasan
-localmente" y "un cliente compra un flat white" es casi enteramente infraestructura.
+**Veredicto:** el diagnóstico de la auditoría original —"mejor construido de lo que está
+desplegado"— ya no aplica al código. Aplica ahora a **la cuenta**: el proyecto está listo para
+desplegarse y no hay dónde desplegarlo. Lo que falta no es ingeniería sino trámites — el dominio,
+que arrastra a Resend, al dominio propio de las imágenes y al `AllowedHosts` real.
 
 ---
 
 ## Próxima tarea recomendada
 
-**Fase 1 — Endurecimiento pre-producción. Cero pantallas nuevas.**
+**Depende de si hay dominio.**
 
-Cerrar los P0 (S1, S3, S5, S6, S7, S8, C1, C7, C8, C10, C14, I1) y, sobre todo, crear el proyecto
-de tests HTTP con `WebApplicationFactory` sobre el `AddInfrastructure` real. Ese proyecto no es
-solo cobertura: es el prerrequisito que hace segura la migración a .NET 10 de la Fase 2, porque
-el riesgo del salto está en la interacción entre `JwtSecurityTokenHandler` y `MapInboundClaims`
-y hoy la autenticación no tiene ni un test.
+**Sin dominio** — la purga documental ya está hecha (sección 11). Queda: **crear el primer
+administrador de producción sin `psql`**, que hoy es el hueco más concreto (ver `RUNBOOK.md`);
+los tests de frontend; el seguimiento del pedido en vivo para el cliente; y el botón de **pausar
+pedidos** para el barista, que es probablemente la función que decide si el dueño sigue usando el
+sistema en una mañana saturada.
 
-Las decisiones vigentes de producto e infraestructura están en `docs/DECISIONS.md`.
+**Con dominio** — desplegar, y cerrar las tres compuertas de la sección 9 en el mismo movimiento.
+El SEO de la Fase 3 también se desbloquea ahí: hoy el enlace en Instagram, que es el canal real
+del negocio, renderiza una tarjeta vacía.
+
+**Lo que no debe hacerse todavía:** Stripe. El gatillo está escrito en `docs/DECISIONS.md` D-001
+y requiere tres condiciones a la vez, ninguna de las cuales se puede evaluar sin haber operado.
+
+Las decisiones vigentes están en `docs/DECISIONS.md`.

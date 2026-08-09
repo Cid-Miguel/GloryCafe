@@ -171,15 +171,30 @@ Se registra aquí porque es el invariante que ninguna fase futura puede romper.
 
 ---
 
-## Trámites externos en curso (Fase 0)
+## Trámites externos
 
-Tardan semanas y no cuestan tiempo de desarrollo. Marcar cuando estén enviados.
+Tardan semanas y no cuestan tiempo de desarrollo. Actualizado 2026-08-09.
 
-- [ ] Registrar el dominio.
+**Hechos:**
+
+- [x] **Cloudflare R2.** Bucket `glorycafe-images` creado y en uso; subir, reemplazar y borrar
+      verificados contra el bucket real. Sirve por el subdominio `r2.dev`, que Cloudflare limita
+      y desaconseja para producción — el cambio a dominio propio es **una línea de
+      configuración** (`Storage:PublicBaseUrl`) y no toca ninguna fila de la base de datos.
+- [x] **Sentry.** Proyecto creado, DSN en user-secrets. Verificado de punta a punta: un 500 real
+      llegó al panel con la URL redactada. Falta ponerlo como secreto de Fly al desplegar
+      (`Sentry__Dsn`).
+- [x] **Horarios de apertura.** En `appsettings.json`: lunes a viernes 05:30–13:30, sábado
+      07:30–13:30, domingo cerrado, último pedido 15 minutos antes de cerrar.
+
+**Pendientes — todos dependen de hablar con los dueños del negocio:**
+
+- [ ] **Registrar el dominio.** Es el que bloquea más cosas: arrastra a Resend, al dominio propio
+      de las imágenes, al `AllowedHosts` real y al SEO de la Fase 3.
 - [ ] Abrir la cuenta de Stripe **a nombre del dueño de la cafetería, no del desarrollador**
-      (requiere verificación de ABN y cuenta bancaria). Se inicia ahora aunque Stripe sea la
+      (requiere verificación de ABN y cuenta bancaria). Se inicia antes aunque Stripe sea la
       Fase 5, para que la verificación no quede en la ruta crítica.
 - [ ] Crear Resend y verificar el dominio de envío (la propagación DNS de DKIM/SPF tarda de
-      horas a días).
-- [ ] Recolectar los horarios reales de apertura como dato estructurado, para `Shop:OpeningHours`
-      en la Fase 1.
+      horas a días). **Depende del dominio.**
+- [ ] Crear la aplicación en Fly y su token de despliegue. Sin esto `deploy.yml` no se ha
+      ejecutado nunca.

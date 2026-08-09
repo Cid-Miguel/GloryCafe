@@ -2,14 +2,13 @@
 
 ## Task Information
 
-**Task ID:** GC-005  
-**Sprint:** Sprint 3 — Order Workflow Confidence  
-**Status:** Planned  
-**Project:** Glory Cafe  
-**Planner / Auditor:** Codex  
-**Implementer:** Not applicable during this task  
-**Reviewer:** ChatGPT  
-**Final decision:** Project owner  
+**Task ID:** GC-005
+**Sprint:** Sprint 3 — Order Workflow Confidence
+**Status:** Entregada (commit 1b8d77b) **Project:** Glory Cafe
+**Planner / Auditor:** Codex
+**Implementer:** Not applicable during this task
+**Reviewer:** ChatGPT
+**Final decision:** Project owner
 
 ---
 

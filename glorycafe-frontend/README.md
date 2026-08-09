@@ -4,10 +4,11 @@ Online ordering and admin platform for **Glory Cafe** (Brisbane, QLD).
 
 ## Stack
 
-- **Backend:** ASP.NET Core 9 — Clean Architecture (Domain / Application / Infrastructure / API)
+- **Backend:** ASP.NET Core 10 — Clean Architecture (Domain / Application / Infrastructure / API)
 - **Frontend:** React + Vite + TypeScript (mobile-first)
 - **Database:** PostgreSQL 18
-- **Payments:** Stripe (test mode)
+- **Payments:** none. The pilot takes payment at the counter; Stripe is
+  deferred behind an explicit trigger (see `../docs/DECISIONS.md` D-001)
 - **Real-time admin:** SignalR
 - **Auth (admin):** JWT
 
@@ -21,10 +22,8 @@ GloryCafe/
 │   │   ├── GloryCafe.Application/
 │   │   ├── GloryCafe.Infrastructure/
 │   │   └── GloryCafe.API/
-│   └── docs/            Backend phase docs (SETUP.md, PHASE2.md, ...)
 ├── glorycafe-frontend/  Frontend (React + Vite)
-│   └── docs/            Frontend phase docs (PHASE5-SETUP.md, ...)
-├── docs/                Root docs: AI team workflow, task briefs
+├── docs/                Architecture, runbook, current state, decisions
 ├── .gitignore
 └── README.md
 ```
@@ -36,7 +35,12 @@ GloryCafe/
 
 ## Documentation
 
-Each phase is documented step by step in `docs/`:
+The per-phase docs were removed: they described a codebase that no longer
+exists. Git history has them if anyone needs the archaeology.
 
-- [`docs/SETUP.md`](docs/SETUP.md) — Phase 1: backend skeleton and Clean Architecture
-- [`docs/PHASE2.md`](docs/PHASE2.md) — Phase 2: domain entities and first migration
+- [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) — how the pieces fit,
+  including why the API returns absolute image URLs and why the admin panel
+  is a separate bundle.
+- [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) — deploy and incident response.
+- [`../docs/CURRENT-STATE.md`](../docs/CURRENT-STATE.md) — what is verified and
+  what is not.
