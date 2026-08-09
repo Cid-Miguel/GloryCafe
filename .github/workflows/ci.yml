@@ -89,6 +89,14 @@ jobs:
         working-directory: glorycafe-frontend
         run: npm run lint
 
+      # The cart is presentation, but it is presentation about money: it
+      # quotes a total the server then recomputes. C14 was a P0 precisely
+      # because those two could drift apart without anyone noticing until
+      # the customer was at the counter.
+      - name: Test
+        working-directory: glorycafe-frontend
+        run: npm test
+
       # `npm run build` is `tsc -b && vite build`, so this is the type
       # check as well.
       - name: Build

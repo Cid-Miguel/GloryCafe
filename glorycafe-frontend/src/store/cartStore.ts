@@ -146,13 +146,22 @@ export const useCartStore = create<CartState>()(
 
         const result = { removed, repriced };
 
+        // The reconciled items are always adopted, and the notice is what
+        // depends on whether anything worth telling the customer changed.
+        //
+        // These used to be one branch: items were only written when
+        // something was removed or repriced. A product that had only been
+        // *renamed* therefore had its new name computed and thrown away,
+        // and the cart kept showing a name the receipt would not match —
+        // the exact thing the line above claims to prevent.
+        //
+        // "Nothing changed" is still as much of a verification as "three
+        // items were repriced", and Checkout gates on having verified
+        // rather than on having found a difference.
+        set({ items: next, reconciledAgainst: productsFetchedAt });
+
         if (removed.length > 0 || repriced.length > 0) {
-          set({ items: next, lastReconciliation: result, reconciledAgainst: productsFetchedAt });
-        } else {
-          // Still record the check: "nothing changed" is exactly as much
-          // of a verification as "these three items were repriced", and
-          // Checkout gates on having verified, not on having changed.
-          set({ reconciledAgainst: productsFetchedAt });
+          set({ lastReconciliation: result });
         }
 
         return result;
