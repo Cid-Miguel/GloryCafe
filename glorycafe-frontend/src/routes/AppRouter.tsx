@@ -1,7 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Layout from "../components/Layout";
-import AdminLayout from "../components/admin/AdminLayout";
-import RequireAuth from "../components/admin/RequireAuth";
+import RouteFallback from "../components/RouteFallback";
 import Home from "../pages/public/Home";
 import Shop from "../pages/public/Shop";
 import About from "../pages/public/About";
@@ -9,12 +9,18 @@ import Cart from "../pages/public/Cart";
 import Checkout from "../pages/public/Checkout";
 import OrderConfirm from "../pages/public/OrderConfirm";
 import NotFound from "../pages/public/NotFound";
-import AdminLogin from "../pages/admin/AdminLogin";
-import AdminChangePassword from "../pages/admin/AdminChangePassword";
-import AdminOrders from "../pages/admin/AdminOrders";
-import AdminOrderDetail from "../pages/admin/AdminOrderDetail";
-import AdminProducts from "../pages/admin/AdminProducts";
-import AdminCategories from "../pages/admin/AdminCategories";
+
+// Admin is fetched on demand; the public pages are not.
+//
+// The split is deliberate rather than uniform. A customer is on a phone,
+// on mobile data, standing in a queue, and walks home -> shop -> cart ->
+// checkout in about a minute. Splitting those would put a network round
+// trip between each step at the worst possible moment, to save nothing,
+// because they visit all four anyway.
+//
+// The admin panel is the opposite: no customer ever opens it, and it
+// drags @microsoft/signalr along with it.
+const AdminRoutes = lazy(() => import("./AdminRoutes"));
 
 export default function AppRouter() {
   return (
@@ -36,22 +42,14 @@ export default function AppRouter() {
               what the platform polls. (GC-007 · I13) */}
         </Route>
 
-        <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/admin/change-password" element={<AdminChangePassword />} />
         <Route
-          path="/admin"
+          path="/admin/*"
           element={
-            <RequireAuth>
-              <AdminLayout />
-            </RequireAuth>
+            <Suspense fallback={<RouteFallback />}>
+              <AdminRoutes />
+            </Suspense>
           }
-        >
-          <Route index element={<Navigate to="orders" replace />} />
-          <Route path="orders" element={<AdminOrders />} />
-          <Route path="orders/:id" element={<AdminOrderDetail />} />
-          <Route path="products" element={<AdminProducts />} />
-          <Route path="categories" element={<AdminCategories />} />
-        </Route>
+        />
 
         <Route path="*" element={<NotFound />} />
       </Routes>

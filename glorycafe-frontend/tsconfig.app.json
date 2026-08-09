@@ -16,6 +16,13 @@
     "jsx": "react-jsx",
 
     /* Linting */
+    /* Strictness. `strict` covers strictNullChecks and noImplicitAny;
+       both were off, which is why a null could widen to any.
+       noUncheckedIndexedAccess is not part of it and makes arr[i]
+       return T | undefined — the whole solution passes both today,
+       so the cost of keeping it that way is zero. */
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
