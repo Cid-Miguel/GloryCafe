@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using GloryCafe.API.Hubs;
+using GloryCafe.API.Commands;
 using GloryCafe.API.Infrastructure;
 using GloryCafe.API.Observability;
 using GloryCafe.API.Realtime;
@@ -19,6 +20,17 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+
+// One-off administrative commands run instead of the web host, and they
+// run first — before every guard below, because none of those has
+// anything to do with inserting a row and an operator locked out of the
+// panel should not have to satisfy the web server to get back in.
+//
+// Seeding happens only in Development (S5), so a production database has
+// no administrator and no way to reach the panel that creates the rest.
+// This is that way. See docs/RUNBOOK.md.
+if (AdminCommandLine.IsAdminCommand(args))
+    return await AdminCommandLine.RunAsync(args);
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -369,6 +381,10 @@ app.MapHub<OrdersHub>(OrdersHub.Path);
 app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();
+
+// The entry point returns int because the admin commands above exit with
+// a status an operator can check.
+return 0;
 
 // Exposes the implicit Program class to WebApplicationFactory so the HTTP
 // test suite can boot the real pipeline (GloryCafe.ApiTests).

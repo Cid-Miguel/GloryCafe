@@ -29,7 +29,7 @@ negocio se resuelve. Si dice `Unhealthy`, una de las dos falló.
 
 ## Antes del primer despliegue
 
-Cinco cosas, y solo una toca la base de datos.
+Cuatro cosas, y ninguna toca la base de datos — el esquema todavía no existe.
 
 **1. Crear la aplicación y la base de datos.**
 
@@ -85,35 +85,10 @@ Y verificarlo, porque configurarlo no es cerrarlo:
 pone verde**, por un motivo que no se parece en nada a un problema de filtrado de hosts. Es el
 fallo más probable del primer intento.
 
-**5. Crear el primer administrador — a mano, y no hay otra forma hoy.**
 
-Esto es un hueco real, no un paso de configuración: **no existe ninguna vía automatizada para
-crear el primer admin en producción.** Merece un comando dedicado; mientras no exista, el
-procedimiento es insertar la fila directamente.
-
-Con `psql` contra la base de producción:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
-INSERT INTO admin_users ("Email", "DisplayName", "PasswordHash", "MustChangePassword")
-VALUES (
-  'admin@glorycafe.com.au',
-  'Glory Cafe Admin',
-  crypt('UNA-CONTRASEÑA-TEMPORAL', gen_salt('bf', 12)),
-  true
-);
-```
-
-`gen_salt('bf', 12)` produce el mismo formato BCrypt y el mismo work factor que usa la
-aplicación. **Está verificado con un test** (`Verify_AcceptsAHashGeneratedByPostgres`), no
-supuesto: si una futura versión de BCrypt.Net dejara de aceptar ese formato, la compilación
-falla en vez de descubrirse aquí.
-
-`MustChangePassword = true` obliga a rotarla en el primer login, así que la contraseña temporal
-que acabas de escribir en una consola deja de servir en cuanto entres.
-
-El catálogo se crea desde el panel una vez dentro.
+**Todavía no hay administrador, y no puede haberlo:** las migraciones corren durante el
+despliegue, así que la tabla `admin_users` aún no existe. Ese paso va después, y está al
+final de la sección siguiente.
 
 ---
 
@@ -149,6 +124,48 @@ curl -o /dev/null -w "%{http_code}\n" https://glorycafe-api.fly.dev/api/shop/sta
 
 `/health` en verde y `/api/products` en 500 significa base de datos accesible pero **sin
 esquema** — las migraciones no corrieron. **[verificado en local]**
+
+### Crear el primer administrador
+
+Ahora sí: el esquema existe y la aplicación responde.
+
+La imagen trae un comando para esto. Se ejecuta como una máquina de un solo uso —el mismo
+mecanismo que usa `release_command`— así que no hace falta shell ni acceso a `psql`:
+
+```bash
+flyctl machine run . --command "dotnet GloryCafe.API.dll create-admin owner@glorycafe.com.au 'Glory Cafe Owner'"
+```
+
+Imprime una contraseña temporal **una sola vez**. No se acepta como argumento a propósito: una
+contraseña en la línea de comandos sobrevive en el historial del shell, en la lista de procesos y
+en lo que la plataforma registre del comando que ejecutó. Generándola no hay nada que filtrar
+antes de que exista, y `MustChangePassword` la deja inservible en cuanto entres.
+
+**Vas a ver una línea `Error: libgssapi_krb5.so.2` antes de la contraseña.** Es inofensiva: el
+driver de PostgreSQL busca Kerberos y la imagen no lo trae. Va a **stderr**, así que
+`2>/dev/null` deja la salida limpia si molesta.
+
+Códigos de salida, para automatizar sin adivinar: **0** creado, **1** ya existe o no existe,
+**2** uso incorrecto.
+
+**Último recurso, si `flyctl machine run` no funciona.** Ese mecanismo no se ha probado contra
+Fly real —solo contra la imagen en local— así que conviene tener una salida. Con `psql` directo:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+INSERT INTO admin_users ("Email", "DisplayName", "PasswordHash", "MustChangePassword")
+VALUES ('owner@glorycafe.com.au', 'Glory Cafe Owner',
+        crypt('UNA-CONTRASEÑA-TEMPORAL', gen_salt('bf', 12)), true);
+```
+
+`gen_salt('bf', 12)` produce el mismo formato y work factor que la aplicación, y eso **está
+cubierto por un test** (`Verify_AcceptsAHashGeneratedByPostgres`): si una versión futura de
+BCrypt.Net dejara de aceptarlo, rompe la compilación en vez de descubrirse aquí. La contraseña sí
+queda en el historial de la consola, que es justo lo que el comando evita — por eso es el
+segundo camino y no el primero.
+
+El catálogo se crea desde el panel una vez dentro.
 
 ---
 
@@ -248,14 +265,12 @@ La contraseña del admin es distinta, y aquí es fácil equivocarse: **`AdminSee
 tiene ningún efecto en producción.** El sembrador solo corre en Development, así que borrar la
 fila y reiniciar **no** vuelve a crear el admin — deja el panel inaccesible.
 
-Para una contraseña nueva, se rota desde el propio panel. **Si nadie puede entrar**, el único
-camino es el mismo del punto 5 de la preparación: actualizar el hash con `psql`.
+Para una contraseña nueva, se rota desde el propio panel. **Si nadie puede entrar**, el mismo
+comando del paso 5 tiene un segundo verbo:
 
-```sql
-UPDATE admin_users
-SET "PasswordHash" = crypt('UNA-CONTRASEÑA-TEMPORAL', gen_salt('bf', 12)),
-    "MustChangePassword" = true
-WHERE "Email" = 'admin@glorycafe.com.au';
+```bash
+flyctl machine run . --command "dotnet GloryCafe.API.dll reset-admin-password owner@glorycafe.com.au"
 ```
 
-`MustChangePassword = true` obliga a cambiarla en el siguiente login.
+Emite una contraseña temporal nueva y vuelve a exigir rotación en el siguiente login. Sale con
+**1** si esa dirección no existe, en vez de crear una cuenta silenciosamente.

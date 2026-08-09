@@ -78,12 +78,16 @@ primary_region = "syd"
 #   fly secrets set \
 #     ConnectionStrings__DefaultConnection="..." \
 #     Jwt__SigningKey="..." \
-#     AdminSeed__Password="..." \
 #     Email__ApiKey="..." \
 #     Storage__R2__BucketName="glorycafe-images" \
 #     Storage__R2__ServiceUrl="https://<account-id>.r2.cloudflarestorage.com" \
 #     Storage__R2__AccessKeyId="..." \
 #     Storage__R2__SecretAccessKey="..."
+#
+# AdminSeed__Password is deliberately absent: seeding runs only in
+# Development, so it does nothing on a deployed instance. The first
+# administrator is created after the deploy with the create-admin
+# command; see docs/RUNBOOK.md.
 #
 # Also required, and not secret — set them here or with fly secrets:
 #
