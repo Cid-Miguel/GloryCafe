@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using GloryCafe.API.Hubs;
 using GloryCafe.API.Infrastructure;
+using GloryCafe.API.Observability;
 using GloryCafe.API.Realtime;
 using GloryCafe.Application;
 using GloryCafe.Application.Common.Interfaces;
@@ -30,6 +31,12 @@ if (builder.Environment.IsDevelopment())
 {
     builder.Configuration.AddUserSecrets<Program>(optional: true, reloadOnChange: true);
 }
+
+// Logging first: every guard below this line throws on misconfiguration,
+// and a startup failure that is not written anywhere is a deploy that
+// fails silently.
+builder.ConfigureSerilog();
+builder.ConfigureSentry();
 
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
@@ -288,6 +295,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 
+// Outermost, so the trace id is on the response no matter which layer
+// below produced it.
+app.UseTraceId();
+
 // Ahead of the exception handler so its OnStarting callback is registered
 // before anything downstream — including the handler itself — can fail.
 // The callback, not this position, is what makes the headers survive
@@ -297,6 +308,14 @@ app.UseForwardedHeaders();
 // cross-origin relaxation would be a hole with no purpose.
 app.UseSecurityHeaders(
     publicAssetPrefix: storageProvider == StorageProvider.Local ? "/uploads" : null);
+// Outside the exception handler, not inside it. Inside, the request
+// logger sees the raw exception and records Error with the status code
+// nobody received: a NotFound reached the customer as 404 while the log
+// and Sentry both called it a 500. Outside, it observes the response that
+// was actually sent. Exceptions are still reported — GlobalExceptionHandler
+// logs them itself, at the level they deserve.
+app.UseRequestLogging();
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())

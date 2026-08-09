@@ -43,6 +43,11 @@ public class GetOrderByPublicTokenQueryHandler
         // Same 404 for "no such token" and "malformed token": the
         // endpoint is anonymous and rate-limited, and distinguishing the
         // two would tell someone probing tokens that they were close.
-        return order ?? throw new NotFoundException(nameof(Order), request.Token);
+        //
+        // The token is deliberately absent from the message. It is the
+        // only credential this endpoint has, and an exception message ends
+        // up in the log, in the Sentry event and in its stack trace —
+        // three places a redactor working on URLs will never reach.
+        return order ?? throw new NotFoundException("No order matches that link.");
     }
 }

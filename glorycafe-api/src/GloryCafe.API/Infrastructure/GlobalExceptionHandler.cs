@@ -1,3 +1,4 @@
+using GloryCafe.API.Observability;
 using GloryCafe.Application.Common.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,12 @@ public class GlobalExceptionHandler : IExceptionHandler
         problem.Status = status;
         problem.Title = title;
         problem.Type = $"https://httpstatuses.io/{status}";
-        problem.Instance = httpContext.Request.Path;
+        // Redacted like everything else. The customer sent the token so
+        // returning it discloses nothing to them — but this body is what a
+        // frontend error handler forwards on, and the point of the
+        // redaction is that the token exists in the customer's URL bar and
+        // nowhere else durable.
+        problem.Instance = SensitiveUrlRedactor.Path(httpContext.Request.Path);
         problem.Extensions["traceId"] = httpContext.TraceIdentifier;
 
         httpContext.Response.StatusCode = status;
