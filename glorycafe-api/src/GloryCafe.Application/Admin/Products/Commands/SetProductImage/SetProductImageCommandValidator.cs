@@ -4,23 +4,29 @@ namespace GloryCafe.Application.Admin.Products.Commands.SetProductImage;
 
 public class SetProductImageCommandValidator : AbstractValidator<SetProductImageCommand>
 {
+    /// <summary>
+    /// <c>folder/name.ext</c>, lowercase, one slash, nothing else. This is
+    /// exactly the shape <see cref="Common.Interfaces.IFileStorage"/>
+    /// produces, and it rejects by construction the things that matter: an
+    /// absolute URL (no scheme can match), a traversal segment (".." is not
+    /// alphanumeric), a leading slash, and a Windows path separator.
+    /// </summary>
+    private const string StorageKeyPattern = @"^[a-z0-9_-]+/[a-z0-9]+\.[a-z0-9]+$";
+
     public SetProductImageCommandValidator()
     {
         RuleFor(x => x.ProductId).GreaterThan(0);
 
-        // Null clears the image, which is a legitimate operation. A
-        // non-null value must be a path this application produced: it is
-        // rendered into an <img src> and stored, so an absolute URL here
-        // would let an admin point product images at an arbitrary host.
-        When(x => x.ImageUrl is not null, () =>
+        // Null clears the image, which is a legitimate operation.
+        When(x => x.StorageKey is not null, () =>
         {
-            RuleFor(x => x.ImageUrl!)
+            RuleFor(x => x.StorageKey!)
                 .NotEmpty()
                 .MaximumLength(500)
-                .Must(url => url.StartsWith("/uploads/", StringComparison.Ordinal))
-                .WithMessage("Image URL must be a path produced by this application.")
-                .Must(url => !url.Contains("..", StringComparison.Ordinal))
-                .WithMessage("Image URL must not contain path traversal segments.");
+                .Matches(StorageKeyPattern)
+                .WithMessage(
+                    "Image must be identified by a storage key this application produced, " +
+                    "in the form 'folder/name.ext'.");
         });
     }
 }

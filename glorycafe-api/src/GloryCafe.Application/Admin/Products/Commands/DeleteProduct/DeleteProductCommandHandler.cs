@@ -33,12 +33,12 @@ public class DeleteProductCommandHandler : IRequestHandler<DeleteProductCommand>
                 $"Product '{product.Name}' has order history and cannot be deleted. " +
                 "Set IsAvailable = false to hide it instead.");
 
-        var imageUrl = product.ImageUrl;
+        var storageKey = product.ImageStorageKey;
 
         _db.Products.Remove(product);
         await _db.SaveChangesAsync(cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(imageUrl))
-            await _fileStorage.DeleteAsync(imageUrl, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(storageKey))
+            await _fileStorage.DeleteAsync(storageKey, cancellationToken);
     }
 }

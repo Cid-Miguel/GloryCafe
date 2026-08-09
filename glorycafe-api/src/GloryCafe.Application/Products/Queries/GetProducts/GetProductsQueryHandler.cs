@@ -8,16 +8,22 @@ public class GetProductsQueryHandler
     : IRequestHandler<GetProductsQuery, IReadOnlyList<ProductDto>>
 {
     private readonly IApplicationDbContext _db;
+    private readonly IImageUrlBuilder _imageUrls;
 
-    public GetProductsQueryHandler(IApplicationDbContext db)
+    public GetProductsQueryHandler(IApplicationDbContext db, IImageUrlBuilder imageUrls)
     {
         _db = db;
+        _imageUrls = imageUrls;
     }
 
     public async Task<IReadOnlyList<ProductDto>> Handle(
         GetProductsQuery request,
         CancellationToken cancellationToken)
     {
+        // Captured so the concatenation translates to SQL rather than
+        // forcing the rows into memory to call a method per product.
+        var baseUrl = _imageUrls.PublicBaseUrl;
+
         var query = _db.Products.AsNoTracking();
 
         if (request.CategoryId is int categoryId)
@@ -31,7 +37,7 @@ public class GetProductsQueryHandler
                 p.Name,
                 p.Description,
                 p.Price,
-                p.ImageUrl,
+                p.ImageStorageKey == null ? null : baseUrl + "/" + p.ImageStorageKey,
                 p.IsAvailable,
                 p.CategoryId,
                 p.Category.Name))

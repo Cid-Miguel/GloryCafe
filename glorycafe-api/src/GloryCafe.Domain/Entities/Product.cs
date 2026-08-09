@@ -18,7 +18,14 @@ public class Product : BaseEntity
     public string Name { get; set; } = null!;
     public string Description { get; set; } = null!;
     public decimal Price { get; set; }
-    public string? ImageUrl { get; set; }
+
+    /// <summary>
+    /// The storage key, e.g. <c>products/4f3a….jpg</c> — not a URL. The
+    /// public origin is deployment configuration and is composed on the
+    /// way out, so that moving images behind another domain never means
+    /// rewriting rows.
+    /// </summary>
+    public string? ImageStorageKey { get; set; }
     public bool IsAvailable { get; set; } = true;
 
     public int CategoryId { get; set; }

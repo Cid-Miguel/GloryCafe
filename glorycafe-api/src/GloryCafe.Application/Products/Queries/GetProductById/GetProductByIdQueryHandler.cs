@@ -10,16 +10,20 @@ public class GetProductByIdQueryHandler
     : IRequestHandler<GetProductByIdQuery, ProductDto>
 {
     private readonly IApplicationDbContext _db;
+    private readonly IImageUrlBuilder _imageUrls;
 
-    public GetProductByIdQueryHandler(IApplicationDbContext db)
+    public GetProductByIdQueryHandler(IApplicationDbContext db, IImageUrlBuilder imageUrls)
     {
         _db = db;
+        _imageUrls = imageUrls;
     }
 
     public async Task<ProductDto> Handle(
         GetProductByIdQuery request,
         CancellationToken cancellationToken)
     {
+        var baseUrl = _imageUrls.PublicBaseUrl;
+
         var product = await _db.Products
             .AsNoTracking()
             .Where(p => p.Id == request.Id)
@@ -28,7 +32,7 @@ public class GetProductByIdQueryHandler
                 p.Name,
                 p.Description,
                 p.Price,
-                p.ImageUrl,
+                p.ImageStorageKey == null ? null : baseUrl + "/" + p.ImageStorageKey,
                 p.IsAvailable,
                 p.CategoryId,
                 p.Category.Name))

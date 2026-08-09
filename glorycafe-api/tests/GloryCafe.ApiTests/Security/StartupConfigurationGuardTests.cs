@@ -95,6 +95,55 @@ public class StartupConfigurationGuardTests
         Assert.Null(StartupFailureWith("AllowedHosts", "glorycafe.com.au;www.glorycafe.com.au"));
     }
 
+    /// <summary>
+    /// appsettings.json ships a localhost default so a fresh clone runs.
+    /// Reaching a deployment with it would mean every product image points
+    /// at a machine no customer can reach — a healthy-looking app serving
+    /// nothing but broken photos, with no error to explain it.
+    /// </summary>
+    [Theory]
+    [InlineData("http://localhost:5089/uploads")]
+    [InlineData("http://127.0.0.1:5089/uploads")]
+    [InlineData("https://[::1]/uploads")]
+    public void Refuses_to_start_on_a_loopback_image_origin(string publicBaseUrl)
+    {
+        var exception = StartupFailureWith("Storage__PublicBaseUrl", publicBaseUrl);
+
+        Assert.NotNull(exception);
+        Assert.Contains("loopback", exception.ToString());
+    }
+
+    /// <summary>
+    /// The defect this whole indirection exists to prevent: a relative
+    /// value resolves against the frontend's origin, not the API's.
+    /// </summary>
+    [Theory]
+    [InlineData("/uploads")]
+    [InlineData("uploads")]
+    [InlineData("")]
+    public void Refuses_to_start_on_an_image_origin_that_is_not_an_absolute_url(string publicBaseUrl)
+    {
+        var exception = StartupFailureWith("Storage__PublicBaseUrl", publicBaseUrl);
+
+        Assert.NotNull(exception);
+        Assert.Contains("Storage:PublicBaseUrl", exception.ToString());
+    }
+
+    [Fact]
+    public void Starts_with_a_real_image_origin()
+    {
+        Assert.Null(StartupFailureWith("Storage__PublicBaseUrl", "https://pub-abc123.r2.dev"));
+    }
+
+    [Fact]
+    public void Refuses_to_start_on_an_unknown_storage_provider()
+    {
+        var exception = StartupFailureWith("Storage__Provider", "s3");
+
+        Assert.NotNull(exception);
+        Assert.Contains("Storage:Provider", exception.ToString());
+    }
+
     [Fact]
     public void Refuses_to_start_with_a_short_signing_key()
     {

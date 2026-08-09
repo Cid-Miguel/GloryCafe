@@ -122,6 +122,11 @@ public sealed class GloryCafeApiFixture : IAsyncLifetime
         // the suite runs against the same host-filtering path production
         // uses rather than around it.
         ["AllowedHosts"] = "localhost",
+        // Also required: "Testing" is not Development, so the app refuses
+        // to start on the localhost default that appsettings.json ships
+        // for a fresh clone. A non-loopback value keeps the suite on the
+        // same path a deployment takes.
+        ["Storage__PublicBaseUrl"] = "https://images.apitests.local/uploads",
         // TestServer exposes no HTTPS endpoint; without this the redirect
         // middleware would 307 every request away from the test client.
         ["ASPNETCORE_HTTPS_PORT"] = null,

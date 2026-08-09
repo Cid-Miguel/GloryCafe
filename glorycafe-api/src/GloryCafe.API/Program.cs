@@ -263,15 +263,16 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
 builder.Services.AddScoped<IOrderNotificationService, SignalROrderNotificationService>();
 
-builder.Services.AddSingleton<IFileStorage>(sp =>
-{
-    var env = sp.GetRequiredService<IWebHostEnvironment>();
-    var webRoot = string.IsNullOrWhiteSpace(env.WebRootPath)
-        ? Path.Combine(env.ContentRootPath, "wwwroot")
-        : env.WebRootPath;
-    Directory.CreateDirectory(webRoot);
-    return new LocalFileStorage(webRoot, sp.GetRequiredService<ILogger<LocalFileStorage>>());
-});
+// The web root is an ASP.NET concept, so the API resolves it and the
+// Infrastructure layer decides which storage provider uses it.
+var webRootPath = string.IsNullOrWhiteSpace(builder.Environment.WebRootPath)
+    ? Path.Combine(builder.Environment.ContentRootPath, "wwwroot")
+    : builder.Environment.WebRootPath;
+
+builder.Services.AddStorage(
+    builder.Configuration,
+    webRootPath,
+    builder.Environment.IsDevelopment());
 
 var app = builder.Build();
 
@@ -290,7 +291,7 @@ app.UseForwardedHeaders();
 // before anything downstream — including the handler itself — can fail.
 // The callback, not this position, is what makes the headers survive
 // the handler's Response.Clear(); see SecurityHeadersMiddleware.
-app.UseSecurityHeaders();
+app.UseSecurityHeaders(publicAssetPrefix: "/uploads");
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -304,7 +305,10 @@ else
 
 app.UseHttpsRedirection();
 
-var uploadsPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "uploads");
+// The same root the storage writes to. Deriving it independently meant a
+// customised WebRootPath would have images saved in one directory and
+// served from another — silently, since both paths exist.
+var uploadsPath = Path.Combine(webRootPath, "uploads");
 Directory.CreateDirectory(uploadsPath);
 app.UseStaticFiles(new StaticFileOptions
 {

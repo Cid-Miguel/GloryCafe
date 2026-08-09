@@ -12,10 +12,12 @@ namespace GloryCafe.API.Controllers.Admin;
 public class ProductsAdminController : AdminControllerBase
 {
     private readonly IFileStorage _fileStorage;
+    private readonly IImageUrlBuilder _imageUrls;
 
-    public ProductsAdminController(IFileStorage fileStorage)
+    public ProductsAdminController(IFileStorage fileStorage, IImageUrlBuilder imageUrls)
     {
         _fileStorage = fileStorage;
+        _imageUrls = imageUrls;
     }
 
     [HttpPost]
@@ -72,19 +74,22 @@ public class ProductsAdminController : AdminControllerBase
             return ValidationProblem(error!);
 
         await using var stream = file.OpenReadStream();
-        var url = await _fileStorage.SaveAsync(stream, extension!, "products", cancellationToken);
+        var storageKey = await _fileStorage.SaveAsync(stream, extension!, "products", cancellationToken);
 
         try
         {
-            await Mediator.Send(new SetProductImageCommand(id, url), cancellationToken);
+            await Mediator.Send(new SetProductImageCommand(id, storageKey), cancellationToken);
         }
         catch
         {
-            await _fileStorage.DeleteAsync(url, cancellationToken);
+            // The object is written but no row points at it. Remove it, or
+            // it is orphaned in storage with nothing left to find it by.
+            await _fileStorage.DeleteAsync(storageKey, cancellationToken);
             throw;
         }
 
-        return Ok(new { imageUrl = url });
+        // The key is what was stored; the URL is what the browser needs.
+        return Ok(new { imageUrl = _imageUrls.ToPublicUrl(storageKey) });
     }
 
     [HttpDelete("{id:int}/image")]

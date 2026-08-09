@@ -3,9 +3,16 @@ using Microsoft.Extensions.Logging;
 
 namespace GloryCafe.Infrastructure.Storage;
 
+/// <summary>
+/// Writes under <c>wwwroot/uploads</c> and returns the key relative to
+/// that root. Development only: the filesystem is ephemeral on every
+/// platform this deploys to, so an image written here does not survive a
+/// redeploy.
+/// </summary>
 public class LocalFileStorage : IFileStorage
 {
-    private const string PublicPrefix = "/uploads/";
+    private const string UploadsFolder = "uploads";
+
     private readonly string _webRootPath;
     private readonly ILogger<LocalFileStorage> _logger;
 
@@ -24,7 +31,7 @@ public class LocalFileStorage : IFileStorage
         var safeFolder = SanitizeSegment(folder);
         var safeExtension = SanitizeExtension(extension);
 
-        var folderAbsolute = Path.Combine(_webRootPath, "uploads", safeFolder);
+        var folderAbsolute = Path.Combine(_webRootPath, UploadsFolder, safeFolder);
         Directory.CreateDirectory(folderAbsolute);
 
         var fileName = $"{Guid.NewGuid():N}{safeExtension}";
@@ -35,22 +42,24 @@ public class LocalFileStorage : IFileStorage
             await content.CopyToAsync(fs, cancellationToken);
         }
 
-        return $"{PublicPrefix}{safeFolder}/{fileName}";
+        return $"{safeFolder}/{fileName}";
     }
 
-    public Task DeleteAsync(string relativeUrl, CancellationToken cancellationToken = default)
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(relativeUrl) || !relativeUrl.StartsWith(PublicPrefix, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(storageKey))
             return Task.CompletedTask;
 
-        var relativePath = relativeUrl[PublicPrefix.Length..].Replace('/', Path.DirectorySeparatorChar);
-        var absolutePath = Path.Combine(_webRootPath, "uploads", relativePath);
+        var uploadsRoot = Path.GetFullPath(Path.Combine(_webRootPath, UploadsFolder));
+        var candidate = Path.Combine(uploadsRoot, storageKey.Replace('/', Path.DirectorySeparatorChar));
+        var resolved = Path.GetFullPath(candidate);
 
-        var uploadsRoot = Path.GetFullPath(Path.Combine(_webRootPath, "uploads"));
-        var resolved = Path.GetFullPath(absolutePath);
-        if (!resolved.StartsWith(uploadsRoot, StringComparison.OrdinalIgnoreCase))
+        // The key reaches here from the database, so it is only as
+        // trustworthy as whatever wrote it. Containment is re-checked
+        // rather than assumed.
+        if (!resolved.StartsWith(uploadsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
-            _logger.LogWarning("Refused to delete path outside uploads root: {Path}", resolved);
+            _logger.LogWarning("Refused to delete a path outside the uploads root: {Path}", resolved);
             return Task.CompletedTask;
         }
 

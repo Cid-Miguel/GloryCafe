@@ -18,15 +18,29 @@ namespace GloryCafe.API.Infrastructure;
 public class SecurityHeadersMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly string? _publicAssetPrefix;
 
-    public SecurityHeadersMiddleware(RequestDelegate next)
+    public SecurityHeadersMiddleware(RequestDelegate next, string? publicAssetPrefix = null)
     {
         _next = next;
+        _publicAssetPrefix = publicAssetPrefix;
     }
 
     public Task Invoke(HttpContext context)
     {
-        context.Response.OnStarting(static state =>
+        // Product images are public assets fetched by the frontend from a
+        // different origin, so same-origin would block every one of them —
+        // the CORP half of S7. Everything else this app serves is JSON for
+        // its own frontend and stays locked to same-origin.
+        //
+        // Evaluated here rather than inside the callback because the path
+        // is known now, and the callback runs after routing has finished
+        // with the request.
+        var isPublicAsset =
+            _publicAssetPrefix is not null &&
+            context.Request.Path.StartsWithSegments(_publicAssetPrefix);
+
+        context.Response.OnStarting(state =>
         {
             var headers = ((HttpResponse)state).Headers;
 
@@ -35,7 +49,7 @@ public class SecurityHeadersMiddleware
             headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
             headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
-            headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            headers["Cross-Origin-Resource-Policy"] = isPublicAsset ? "cross-origin" : "same-origin";
 
             // This host serves JSON and images, never markup. Locking the
             // document down to nothing means a response body that ever
@@ -56,6 +70,12 @@ public class SecurityHeadersMiddleware
 
 public static class SecurityHeadersMiddlewareExtensions
 {
-    public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app)
-        => app.UseMiddleware<SecurityHeadersMiddleware>();
+    /// <param name="publicAssetPrefix">
+    /// Request path prefix served as public, cross-origin-readable assets.
+    /// Null means everything is same-origin.
+    /// </param>
+    public static IApplicationBuilder UseSecurityHeaders(
+        this IApplicationBuilder app,
+        string? publicAssetPrefix = null)
+        => app.UseMiddleware<SecurityHeadersMiddleware>(publicAssetPrefix);
 }

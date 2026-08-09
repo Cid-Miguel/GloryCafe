@@ -25,12 +25,14 @@ public class SetProductImageCommandHandler : IRequestHandler<SetProductImageComm
         if (product is null)
             throw new NotFoundException(nameof(Product), request.ProductId);
 
-        var oldImage = product.ImageUrl;
-        product.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl;
+        var previousKey = product.ImageStorageKey;
+        product.ImageStorageKey = string.IsNullOrWhiteSpace(request.StorageKey) ? null : request.StorageKey;
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(oldImage) && oldImage != product.ImageUrl)
-            await _fileStorage.DeleteAsync(oldImage, cancellationToken);
+        // Only after the row is committed: deleting first would leave a
+        // product pointing at an object that no longer exists.
+        if (!string.IsNullOrWhiteSpace(previousKey) && previousKey != product.ImageStorageKey)
+            await _fileStorage.DeleteAsync(previousKey, cancellationToken);
     }
 }

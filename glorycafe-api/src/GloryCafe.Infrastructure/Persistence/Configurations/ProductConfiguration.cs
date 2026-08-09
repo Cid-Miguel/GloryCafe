@@ -24,7 +24,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .IsRequired()
             .HasColumnType("numeric(10,2)");
 
-        builder.Property(p => p.ImageUrl)
+        builder.Property(p => p.ImageStorageKey)
             .HasMaxLength(500);
 
         builder.Property(p => p.IsAvailable)
