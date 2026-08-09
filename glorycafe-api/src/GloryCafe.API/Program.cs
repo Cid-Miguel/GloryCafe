@@ -33,6 +33,54 @@ if (builder.Environment.IsDevelopment())
 
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
+// "*" answers to any Host header. Nothing here builds absolute URLs from
+// the request host today, so this is defence in depth rather than a live
+// hole — but the moment something does (a password-reset link, an
+// absolute image URL), a wildcard turns it into cache poisoning. It fails
+// at startup instead of defaulting, because a wildcard left in place is
+// invisible until it is exploited. (GC-007 · S10)
+if (!builder.Environment.IsDevelopment())
+{
+    const string HostsHelp =
+        "Set AllowedHosts to a semicolon-separated list with no spaces, e.g. " +
+        "\"glorycafe.com.au;www.glorycafe.com.au\". Include whatever Host header the " +
+        "platform's health check sends, or /health will start failing and the deploy " +
+        "will never go green.";
+
+    var entries = (builder.Configuration["AllowedHosts"] ?? string.Empty)
+        .Split(';', StringSplitOptions.RemoveEmptyEntries);
+
+    if (entries.Length == 0)
+        throw new InvalidOperationException(
+            $"AllowedHosts is not configured. {HostsHelp}");
+
+    // The three values HostFilteringOptions.IsTopLevelWildcard honours.
+    // "0.0.0.0" and "[::]" disable host filtering just as completely as
+    // "*" does, and they look like ordinary bind addresses — which is
+    // exactly why they need naming. Measured against the running app,
+    // not assumed; see HostFilteringTests.
+    var wildcard = entries.FirstOrDefault(entry =>
+        entry.Trim() is "*" or "0.0.0.0" or "[::]");
+
+    if (wildcard is not null)
+        throw new InvalidOperationException(
+            $"AllowedHosts contains the wildcard \"{wildcard.Trim()}\", which disables host " +
+            $"filtering entirely. {HostsHelp}");
+
+    // The framework splits on ';' but never trims, so " www.glorycafe.com.au"
+    // is a literal that no real Host header can match: the hostname is
+    // silently dead and every request to it gets a 400. This rejects such
+    // an entry rather than trimming it, so that a configuration which
+    // starts is a configuration that behaves the way it reads.
+    var padded = entries.FirstOrDefault(entry => entry != entry.Trim());
+
+    if (padded is not null)
+        throw new InvalidOperationException(
+            $"AllowedHosts entry \"{padded}\" has surrounding whitespace. Host matching is " +
+            $"exact, so this host would never match and every request to it would be " +
+            $"rejected with 400. {HostsHelp}");
+}
+
 const string CorsPolicyName = "GloryCafeCors";
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
@@ -170,6 +218,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidIssuer = jwt.Issuer,
             ValidAudience = jwt.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
+            // Only the algorithm we actually issue. Without this the
+            // handler accepts anything the key material can verify, which
+            // is the family of attacks that starts with an attacker
+            // choosing the algorithm rather than the server. (GC-007 · S10)
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             ClockSkew = TimeSpan.FromSeconds(30)
         };
         options.Events = new JwtBearerEvents
@@ -232,8 +285,13 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
-app.UseExceptionHandler();
+
+// Ahead of the exception handler so its OnStarting callback is registered
+// before anything downstream — including the handler itself — can fail.
+// The callback, not this position, is what makes the headers survive
+// the handler's Response.Clear(); see SecurityHeadersMiddleware.
 app.UseSecurityHeaders();
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

@@ -1,5 +1,20 @@
 namespace GloryCafe.API.Infrastructure;
 
+/// <summary>
+/// Applies the response hardening headers.
+/// <para>
+/// The headers are attached through <see cref="HttpResponse.OnStarting(Func{Task})"/>
+/// rather than being written on the way in, and that detail is the whole
+/// point of this class. <c>ExceptionHandlerMiddleware</c> calls
+/// <c>Response.Clear()</c> before it writes ProblemDetails, which discards
+/// every header already set on the response — so setting them eagerly
+/// meant a 500 was the one response that reached the browser with no
+/// protection, no matter which side of the exception handler this
+/// middleware sat on. Reordering does not fix it; deferring does, because
+/// <c>OnStarting</c> callbacks survive <c>Clear()</c> and run immediately
+/// before the headers are flushed. (GC-007 · S11)
+/// </para>
+/// </summary>
 public class SecurityHeadersMiddleware
 {
     private readonly RequestDelegate _next;
@@ -9,19 +24,33 @@ public class SecurityHeadersMiddleware
         _next = next;
     }
 
-    public async Task Invoke(HttpContext context)
+    public Task Invoke(HttpContext context)
     {
-        var headers = context.Response.Headers;
-        headers["X-Content-Type-Options"] = "nosniff";
-        headers["X-Frame-Options"] = "DENY";
-        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-        headers["Cross-Origin-Opener-Policy"] = "same-origin";
-        headers["Cross-Origin-Resource-Policy"] = "same-origin";
-        headers.Remove("Server");
-        headers.Remove("X-Powered-By");
+        context.Response.OnStarting(static state =>
+        {
+            var headers = ((HttpResponse)state).Headers;
 
-        await _next(context);
+            headers["X-Content-Type-Options"] = "nosniff";
+            headers["X-Frame-Options"] = "DENY";
+            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+            headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            headers["Cross-Origin-Resource-Policy"] = "same-origin";
+
+            // This host serves JSON and images, never markup. Locking the
+            // document down to nothing means a response body that ever
+            // gets rendered as HTML — an error page, a reflected value —
+            // cannot load or execute anything. frame-ancestors is the
+            // modern half of X-Frame-Options above.
+            headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+
+            headers.Remove("Server");
+            headers.Remove("X-Powered-By");
+
+            return Task.CompletedTask;
+        }, context.Response);
+
+        return _next(context);
     }
 }
 

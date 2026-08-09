@@ -117,6 +117,11 @@ public sealed class GloryCafeApiFixture : IAsyncLifetime
         ["AdminSeed__Password"] = AdminSeedPassword,
         ["AdminSeed__DisplayName"] = "Api Tests Admin",
         ["Email__Provider"] = "log",
+        // Required: outside Development the app refuses to start on a
+        // wildcard (S10). TestServer addresses the app as "localhost", so
+        // the suite runs against the same host-filtering path production
+        // uses rather than around it.
+        ["AllowedHosts"] = "localhost",
         // TestServer exposes no HTTPS endpoint; without this the redirect
         // middleware would 307 every request away from the test client.
         ["ASPNETCORE_HTTPS_PORT"] = null,

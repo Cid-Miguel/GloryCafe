@@ -37,6 +37,14 @@ public class GlobalExceptionHandler : IExceptionHandler
 
         httpContext.Response.StatusCode = status;
         httpContext.Response.ContentType = "application/problem+json";
+
+        // RFC 9110 §15.5.2: a 401 MUST carry WWW-Authenticate. The JWT
+        // handler adds it when it issues a challenge, but a rejected login
+        // arrives here as an exception and never touches that path, so
+        // this is the only 401 in the app that would otherwise ship
+        // without it. (GC-007 · S10)
+        if (status == StatusCodes.Status401Unauthorized)
+            httpContext.Response.Headers.WWWAuthenticate = "Bearer";
         await httpContext.Response.WriteAsJsonAsync(problem, problem.GetType(), options: null, cancellationToken: cancellationToken);
         return true;
     }
