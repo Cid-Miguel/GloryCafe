@@ -1,0 +1,210 @@
+name: CI
+
+# Every push to a long-lived branch and every pull request into one. Until
+# now the only gate on this repository was someone remembering to run the
+# tests, and the agents working on it edit and commit in the same breath.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+# A second push supersedes the first. Nobody needs the results of a commit
+# that has already been replaced.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # No version here: global.json pins it. Two places naming a version
+      # is two places to drift, and the whole point of the pin is that CI
+      # and a developer's machine build with the same SDK.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        working-directory: glorycafe-api
+        run: |
+          dotnet restore
+          dotnet tool restore
+
+      # -warnaserror is the gate. This solution has been at zero warnings
+      # for the whole of phase 2, and that only stays true if something
+      # refuses the first one.
+      - name: Build
+        working-directory: glorycafe-api
+        run: dotnet build --configuration Release --no-restore -warnaserror
+
+      # Testcontainers starts a real PostgreSQL 18 per fixture; the
+      # GitHub-hosted runner has a Docker daemon, so no service container
+      # is declared here.
+      - name: Test
+        working-directory: glorycafe-api
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+      # Catches a model change committed without its migration, which is
+      # invisible locally until someone deploys and the schema does not
+      # match. Works without a database: DesignTimeDbContextFactory gives
+      # the tooling a provider without needing to connect.
+      - name: Migrations are in sync with the model
+        working-directory: glorycafe-api
+        run: |
+          dotnet ef migrations has-pending-model-changes \
+            --project src/GloryCafe.Infrastructure \
+            --startup-project src/GloryCafe.API \
+            --no-build --configuration Release
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: glorycafe-frontend/package-lock.json
+
+      # ci, not install: it installs exactly what the lockfile says and
+      # fails if package.json and the lockfile disagree, which is the
+      # difference between a build and a reproducible one.
+      - name: Install
+        working-directory: glorycafe-frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: glorycafe-frontend
+        run: npm run lint
+
+      # `npm run build` is `tsc -b && vite build`, so this is the type
+      # check as well.
+      - name: Build
+        working-directory: glorycafe-frontend
+        run: npm run build
+
+      # Blocking, and it is green: 2E cleared nine high-severity
+      # advisories that had accumulated in the tree, all within the
+      # existing version ranges. A gate that starts red is a gate people
+      # learn to ignore.
+      - name: Audit
+        working-directory: glorycafe-frontend
+        run: npm audit --audit-level=high
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -f glorycafe-api/Dockerfile -t glorycafe-api:ci .
+
+      # A user-defined network and a plain `docker run`, rather than a
+      # `services:` block reached over --network host. Both work on a
+      # Linux runner; only this one can be executed unchanged on the
+      # machine these workflows were written on, and every deployment
+      # assumption in this project that was not executed turned out to be
+      # wrong.
+      - name: Start PostgreSQL
+        run: |
+          docker network create glorycafe-ci
+          docker run -d --name postgres --network glorycafe-ci \
+            -e POSTGRES_USER=glorycafe \
+            -e POSTGRES_PASSWORD=ci-password \
+            -e POSTGRES_DB=glorycafe \
+            --health-cmd pg_isready --health-interval 3s --health-retries 20 \
+            postgres:18
+
+          ready=no
+          for _ in $(seq 1 40); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' postgres)" = "healthy" ]; then
+              ready=yes
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != "yes" ]; then
+            echo "::error::PostgreSQL never became healthy."
+            docker logs postgres
+            exit 1
+          fi
+
+      # Everything below exists because of two defects that shipped past a
+      # green test suite and were only found by running the image.
+      #
+      # The runtime had no tzdata, so SystemClock's static initializer
+      # threw: the app started, /health reported healthy because it only
+      # asked the database, and every order failed. Nothing in a test
+      # environment can reproduce that — the developer machine, the
+      # runners and Testcontainers all have tzdata.
+      #
+      # And release_command runs as a CMD replacement, which a stray
+      # ENTRYPOINT silently turns into "start the API with an odd
+      # argument" instead of "apply the migrations".
+      - name: Migrations apply the way the release step invokes them
+        run: |
+          docker run --rm --network glorycafe-ci \
+            -e ConnectionStrings__DefaultConnection="Host=postgres;Database=glorycafe;Username=glorycafe;Password=ci-password" \
+            glorycafe-api:ci /app/migrate
+
+      - name: The image serves traffic
+        run: |
+          docker run -d --name api --network glorycafe-ci -p 8080:8080 \
+            -e ConnectionStrings__DefaultConnection="Host=postgres;Database=glorycafe;Username=glorycafe;Password=ci-password" \
+            -e Jwt__SigningKey="ci-signing-key-0123456789abcdefghij" \
+            -e AllowedHosts="localhost" \
+            -e Storage__Provider="r2" \
+            -e Storage__PublicBaseUrl="https://images.example.invalid" \
+            -e Storage__R2__BucketName="ci" \
+            -e Storage__R2__ServiceUrl="https://example.invalid" \
+            -e Storage__R2__AccessKeyId="ci" \
+            -e Storage__R2__SecretAccessKey="ci" \
+            glorycafe-api:ci
+
+          for attempt in $(seq 1 30); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/health)" = "200" ]; then
+              echo "healthy after ${attempt}s"
+              break
+            fi
+            if [ "$attempt" = "30" ]; then
+              echo "::error::The image never became healthy."
+              docker logs api
+              exit 1
+            fi
+            sleep 1
+          done
+
+      # Health only asks the database and the clock. This asks the two
+      # things a customer does first, because "the process is alive" was
+      # never the question worth answering.
+      - name: The menu and the trading hours respond
+        run: |
+          set -e
+          for path in /api/products /api/shop/status; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080${path}")
+            if [ "$status" != "200" ]; then
+              echo "::error::GET ${path} returned ${status}, expected 200."
+              docker logs api
+              exit 1
+            fi
+            echo "GET ${path} -> 200"
+          done
+
+      - name: Container logs
+        if: always()
+        run: docker logs api || true

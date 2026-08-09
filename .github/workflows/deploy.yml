@@ -1,0 +1,101 @@
+name: Deploy
+
+# Manual only, for now and deliberately.
+#
+# The plan called for main-pushes to deploy, and that is where this ends
+# up — but nothing has ever been deployed, S3 is still an open gate
+# (ForwardedHeaders trusts nothing, so every request shares one rate-limit
+# partition), and the health check's Host header is a reasoned guess that
+# only a real deploy can confirm. Automating a push into production before
+# anyone has watched one happen is how the first deploy becomes an
+# incident.
+#
+# Turning this into a push trigger is one edit, and it belongs in the
+# commit that closes those two gates:
+#
+#   on:
+#     push:
+#       branches: [main]
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type the app name to confirm you mean to deploy'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Fly.io
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The input arrives through the environment rather than being
+      # interpolated into the script. ${{ }} is substituted into the shell
+      # source before it runs, so a value containing a quote or a semicolon
+      # stops being data and becomes part of the command.
+      - name: Confirm the target
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          expected=$(sed -n 's/^app *= *"\(.*\)".*/\1/p' fly.toml)
+          if [ "$CONFIRM" != "$expected" ]; then
+            echo "::error::Expected '$expected' but got something else."
+            exit 1
+          fi
+
+      # Pinned to a commit, not to @master and not to a tag.
+      #
+      # This action installs the flyctl binary that the next step runs with
+      # FLY_API_TOKEN in its environment. A mutable reference means the
+      # code that handles the deploy credential can change without anything
+      # in this repository changing — and a tag is mutable too, since it can
+      # be moved to another commit.
+      #
+      # ed8efb3 is tag 1.6, verified to contain setup-flyctl/action.yml.
+      # Updating this is a deliberate act: read the diff, then move the SHA.
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+
+      # Migrations run through fly.toml's release_command, before any
+      # machine takes traffic, and a failure there aborts the deploy —
+      # which is the other half of the S5 gate. The app refuses to migrate
+      # itself at startup precisely so a bad migration cannot self-apply
+      # on a machine that is already serving.
+      #
+      # The strategy is bluegreen, so the new machine has to pass its
+      # health checks before traffic moves. That is what makes the
+      # business-timezone check able to stop a bad image.
+      - name: Deploy
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      # flyctl reports success once the machines are running. This asks
+      # the deployed app the same two questions the container smoke test
+      # asks in CI.
+      - name: Verify the deployment answers
+        run: |
+          set -e
+          host=$(sed -n 's/^app *= *"\(.*\)".*/\1/p' fly.toml).fly.dev
+
+          for path in /health /api/products /api/shop/status; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "https://${host}${path}")
+            if [ "$status" != "200" ]; then
+              echo "::error::GET ${path} returned ${status} after deploy."
+              flyctl logs --no-tail || true
+              exit 1
+            fi
+            echo "GET ${path} -> 200"
+          done
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
