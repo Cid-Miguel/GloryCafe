@@ -121,20 +121,16 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     if (trustedProxies.Length > 0 || trustedNetworks.Length > 0)
     {
         options.KnownProxies.Clear();
-        options.KnownNetworks.Clear();
+        // KnownIPNetworks, not the obsolete KnownNetworks: .NET 10 moved
+        // this to the BCL's System.Net.IPNetwork, which also removes the
+        // type ambiguity the HttpOverrides version used to create.
+        options.KnownIPNetworks.Clear();
 
         foreach (var proxy in trustedProxies)
             options.KnownProxies.Add(IPAddress.Parse(proxy));
 
         foreach (var network in trustedNetworks)
-        {
-            // Fully qualified: System.Net has its own IPNetwork, and the
-            // one KnownNetworks wants is the HttpOverrides type.
-            var parts = network.Split('/');
-            options.KnownNetworks.Add(
-                new Microsoft.AspNetCore.HttpOverrides.IPNetwork(
-                    IPAddress.Parse(parts[0]), int.Parse(parts[1])));
-        }
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
     }
 });
 

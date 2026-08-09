@@ -110,17 +110,31 @@ de PaaS *dentro de la misma región* siga siendo un día de trabajo.
 
 ## D-003 · Migrar a .NET 10 LTS en la Fase 2
 
-**Fecha:** 2026-08-08 · **Estado:** Pendiente · **Fecha límite dura: 2026-11-10**
+**Fecha:** 2026-08-08 · **Estado: HECHO** (sub-bloque 2A, 2026-08-09) ·
+Fecha límite original: 2026-11-10, cumplida con tres meses de margen.
 
-.NET 9 pierde soporte el 10 de noviembre de 2026. La migración va **antes** de construir el
+.NET 9 perdía soporte el 10 de noviembre de 2026. La migración fue **antes** de construir el
 Dockerfile y el CI, para no montar la infraestructura sobre un runtime que muere.
 
-**Prerrequisito:** los tests de autenticación a nivel HTTP de la Fase 1. El riesgo real del salto
-está en `Microsoft.IdentityModel.Tokens`, porque `JwtTokenGenerator` usa el `JwtSecurityTokenHandler`
-legado mientras `Program.cs` pone `MapInboundClaims = false` — esa interacción es justo donde un
-cambio de versión altera el comportamiento en silencio, y hoy la auth tiene cero cobertura.
+**El prerrequisito funcionó.** El riesgo del salto estaba en `Microsoft.IdentityModel.Tokens`,
+porque `JwtTokenGenerator` usa el `JwtSecurityTokenHandler` legado mientras `Program.cs` pone
+`MapInboundClaims = false` — la interacción donde un cambio de versión altera el comportamiento
+en silencio. Ese paquete subió **veinte versiones menores (8.2.0 → 8.22.0)** y los tests HTTP de
+autenticación construidos en 1A pasaron sin modificar nada. Sin ellos, el salto habría sido a
+ciegas.
 
-Si la Fase 1 se atrasa, la migración se hace igual antes de la fecha límite.
+**Estado final:** SDK fijado en `global.json` (10.0.204, `rollForward: latestFeature`), los 7
+proyectos en `net10.0`, EF Core y Npgsql en 10.x, `dotnet-ef` en 10.0.10, 116/116 tests en verde,
+cero vulnerabilidades y sin cambios pendientes de modelo.
+
+Dos cosas que la migración destapó y quedaron resueltas: `AspNetCore.OpenApi 10.0.10` arrastraba
+`Microsoft.OpenApi 2.0.0` con un aviso de severidad alta (fijado a 2.11.0, la última de la rama
+compatible), y Npgsql resolvía `EFCore.Relational` **hacia abajo** a 10.0.4 frente al 10.0.10
+directo (referencia explícita para unificar hacia arriba).
+
+**Deuda anotada, no hecha:** no hay `Directory.Packages.props`. El conflicto de `Relational` es
+justo el problema que evitaría, y las versiones siguen viviendo en 7 archivos. Recomendado antes
+de la siguiente subida de framework.
 
 ---
 

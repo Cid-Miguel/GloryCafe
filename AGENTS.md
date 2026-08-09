@@ -16,8 +16,9 @@ When information conflicts:
 Historical phase documents may be outdated.
 
 ## Stack
-Backend: .NET 9, ASP.NET Core, Clean Architecture, EF Core 9, PostgreSQL,
-MediatR, FluentValidation, JWT, BCrypt and SignalR.
+Backend: .NET 10 (SDK pinned in `global.json`), ASP.NET Core, Clean
+Architecture, EF Core 10, PostgreSQL, MediatR, FluentValidation, JWT,
+BCrypt and SignalR.
 Frontend: React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query,
 Zustand and Axios.
 Business timezone: `Australia/Brisbane`.
