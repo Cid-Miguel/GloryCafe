@@ -1,6 +1,6 @@
 # Glory Cafe — Decisiones vigentes
 
-Última actualización: 2026-08-08
+Última actualización: 2026-08-09
 
 Este archivo registra decisiones **vigentes** de producto y arquitectura, con su razón y su
 fecha. Es corto a propósito. Si una decisión cambia, se edita aquí — no se agrega un documento
@@ -133,7 +133,7 @@ compatible), y Npgsql resolvía `EFCore.Relational` **hacia abajo** a 10.0.4 fre
 directo (referencia explícita para unificar hacia arriba).
 
 **Deuda anotada, no hecha:** no hay `Directory.Packages.props`. El conflicto de `Relational` es
-justo el problema que evitaría, y las versiones siguen viviendo en 7 archivos. Recomendado antes
+justo el problema que evitaría, y las versiones siguen viviendo en 6 archivos de proyecto. Recomendado antes
 de la siguiente subida de framework.
 
 ---
@@ -152,7 +152,9 @@ de alcance. **Esto se borra del backlog** — no es deuda técnica, es una decis
 **Fecha:** 2026-08-08 · **Estado:** Vigente
 
 Sin cuentas de cliente, sin historial de pedidos, sin login para el público. El cliente identifica
-su pedido por un token público de un solo uso en la URL de confirmación.
+su pedido por un token público en la URL de confirmación. **No es de un solo uso**: es una
+capacidad duradera por pedido, y sirve mientras el pedido exista — por eso se redacta en logs y
+en Sentry (ver `ARCHITECTURE.md` § Autorización).
 
 También fuera de alcance permanente: multi-tenancy, log de auditoría, dashboards con gráficas.
 En vez del dashboard, una línea en el tablero de pedidos: "hoy: N pedidos / $X".

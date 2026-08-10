@@ -1,8 +1,9 @@
 # Glory Cafe API — Fly.io
 #
-# This is the only file in the repository that names a platform. The
-# Dockerfile is deliberately free of Fly-specific instructions so that
-# moving hosts inside the same region stays a day of work (D-002b).
+# The Dockerfile is deliberately free of Fly-specific instructions so that
+# moving hosts inside the same region stays a day of work (D-002b). This
+# file and .github/workflows/deploy.yml are where the platform is named;
+# moving PaaS means rewriting both, and nothing else that runs.
 
 app = "glorycafe-api"
 
@@ -78,11 +79,15 @@ primary_region = "syd"
 #   fly secrets set \
 #     ConnectionStrings__DefaultConnection="..." \
 #     Jwt__SigningKey="..." \
-#     Email__ApiKey="..." \
 #     Storage__R2__BucketName="glorycafe-images" \
 #     Storage__R2__ServiceUrl="https://<account-id>.r2.cloudflarestorage.com" \
 #     Storage__R2__AccessKeyId="..." \
-#     Storage__R2__SecretAccessKey="..."
+#     Storage__R2__SecretAccessKey="..." \
+#     Sentry__Dsn="..."
+#
+# Email__ApiKey is absent too: Email:Provider defaults to "log" and
+# nothing sets it to "resend", so the key would never be read. Resend
+# is blocked on the domain anyway.
 #
 # AdminSeed__Password is deliberately absent: seeding runs only in
 # Development, so it does nothing on a deployed instance. The first
@@ -97,7 +102,10 @@ primary_region = "syd"
 #   Storage__PublicBaseUrl     the bucket's public origin
 #   Cors__AllowedOrigins__0    the frontend's origin
 #
-# Still open at deploy time (GC-007 · S3): populate
-# ForwardedHeaders__KnownProxies / __KnownNetworks with Fly's front-end
-# range, then verify with a forged X-Forwarded-For. Until then every
-# request shares one rate-limit partition.
+# Still open at deploy time — this is the live task, docs/tasks/008.
+# Finding S3: populate
+# ForwardedHeaders__KnownNetworks with Fly's front-end range — a CIDR
+# belongs there, not in KnownProxies, which parses each entry with
+# IPAddress.Parse and throws at startup on a range. Then verify with a
+# forged X-Forwarded-For. Until then every request shares one
+# rate-limit partition.

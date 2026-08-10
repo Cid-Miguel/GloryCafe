@@ -60,9 +60,10 @@ flyctl secrets set \
 **`AdminSeed__Password` no aparece en esa lista a propósito: en producción no hace nada.**
 El sembrador corre **solo en Development** (es la otra mitad de la corrección S5: un admin
 sembrado no puede resucitar solo después de que alguien lo borre). Así que una base de producción
-recién migrada tiene esquema y **ningún administrador y ningún catálogo**. Ver el punto 5.
+recién migrada tiene esquema y **ningún administrador y ningún catálogo**. Se crea después de
+desplegar; ver § Crear el primer administrador.
 
-**3. Cerrar S3 — sigue abierto y es la única compuerta de seguridad pendiente.**
+**3. Preparar S3 — se configura aquí y solo se cierra después de desplegar.**
 
 `ForwardedHeaders` no confía en ningún proxy, así que detrás del de Fly cada petición comparte
 una sola partición de rate limit: **el login queda a 5/min para todo internet**.
@@ -72,7 +73,8 @@ flyctl secrets set \
   ForwardedHeaders__KnownNetworks__0="<rango real del front-end de Fly>"
 ```
 
-Y verificarlo, porque configurarlo no es cerrarlo:
+**Configurarlo no es cerrarlo.** Las dos pruebas que lo cierran necesitan la aplicación
+corriendo detrás del proxy de Fly, así que van después del despliegue:
 
 - Mandar una petición con `X-Forwarded-For` falsificado desde fuera del proxy y comprobar que
   **no** se toma como IP del cliente.
@@ -176,10 +178,16 @@ flyctl releases            # listar
 flyctl deploy --image <imagen-de-la-version-anterior>
 ```
 
-**El código vuelve atrás; la base de datos no.** Las migraciones ya se aplicaron. Antes de
-revertir hay que preguntarse si la versión anterior funciona contra el esquema nuevo. Todas las
-migraciones actuales son aditivas o renombrados, así que hoy la respuesta es sí — pero eso deja
-de ser cierto en cuanto alguien borre una columna.
+**El código vuelve atrás; la base de datos no.** Las migraciones ya se aplicaron, así que la
+pregunta antes de revertir es si la versión anterior funciona contra el esquema **nuevo**.
+
+Hoy la respuesta es **no** para cualquier reversión que cruce
+`RenameProductImageUrlToStorageKey`: esa migración renombró `ImageUrl` a `ImageStorageKey`, y un
+binario anterior consultaría una columna que ya no existe — 500 en cada producto. Un renombrado
+rompe hacia atrás igual que un borrado; solo lo parece menos.
+
+Como nada se ha desplegado todavía, no hay ninguna pareja de versiones desplegadas que cruce esa
+migración. En cuanto la haya, revertir más allá de ella exige revertir también el esquema.
 
 Si una migración concreta es el problema, cada una tiene su `Down`. Revertirla es un acto
 deliberado y con los datos delante, no un paso de despliegue.
@@ -266,7 +274,7 @@ tiene ningún efecto en producción.** El sembrador solo corre en Development, a
 fila y reiniciar **no** vuelve a crear el admin — deja el panel inaccesible.
 
 Para una contraseña nueva, se rota desde el propio panel. **Si nadie puede entrar**, el mismo
-comando del paso 5 tiene un segundo verbo:
+comando de § Crear el primer administrador tiene un segundo verbo:
 
 ```bash
 flyctl machine run . --command "dotnet GloryCafe.API.dll reset-admin-password owner@glorycafe.com.au"

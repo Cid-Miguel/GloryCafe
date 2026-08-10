@@ -1,7 +1,8 @@
 # Glory Cafe — Estado actual
 
 Fecha: 2026-08-09
-Alcance: estado del proyecto al cierre de la **Fase 2**.
+Alcance: estado del proyecto tras la **Fase 2** y los tres primeros sub-bloques de la Fase 3
+(purga documental, comando de administrador, primeros tests de frontend).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -18,6 +19,10 @@ Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
 Los identificadores `S#` (seguridad), `C#` (corrección) e `I#` (infraestructura) son los de la
 auditoría original y del plan de finalización.
 
+**Este archivo se actualiza con el cambio que lo desactualiza, no después.** Se quedó obsoleto
+tres veces en un solo día porque se escribió una vez y el trabajo siguió — y es el archivo que
+responde "qué sigue", así que desfasado manda a alguien a rehacer trabajo terminado.
+
 **La distinción entre "Funciona" y "No verificado" es la parte importante de este archivo.**
 La Fase 2 produjo tres defectos que pasaron una suite de tests entera en verde y solo
 aparecieron al ejecutar el artefacto real. Están descritos en la sección 6 porque explican por
@@ -28,7 +33,7 @@ qué esa columna existe.
 ## 1. Repositorio — **Funciona**
 
 - Rama de trabajo: `develop`, publicada en `origin`. `main` va por detrás.
-- 13 commits. Las Fases 1 y 2 sí tienen historial por funcionalidad, a diferencia de las
+- 21 commits. Las Fases 1 y 2 sí tienen historial por funcionalidad, a diferencia de las
   Fases 1–6 originales que llegaron en un único commit de 195 archivos.
 - Sin secretos commiteados (verificado por búsqueda antes del primer push).
 - El repositorio es **público** en `github.com/Cid-Miguel/GloryCafe`.
@@ -50,22 +55,29 @@ Carga inicial del cliente: **349 kB** (111 kB comprimido), frente a 436 kB antes
 
 ## 4. Tests — **Funciona**
 
-**230 tests en verde**: 74 unitarios, 6 de integración, 150 a nivel HTTP.
+**280 tests en verde**: 249 de backend (74 unitarios, 6 de integración, 169 a nivel HTTP) y
+31 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
 `GloryCafeApiFixture` arranca el `Program.cs` real con el `AddInfrastructure` de producción
 contra PostgreSQL en Testcontainers — el cableado de DI, que era lo único sin ejercitar, ahora
 es lo que más se ejercita.
 
-Frontend: **cero tests**. Sin vitest, sin testing-library, sin Playwright. Planificado para la
-Fase 3.
+Frontend: **31 tests** en vitest sobre jsdom, y la elección de qué cubrir no fue "lo fácil"
+sino dónde el dinero puede desalinearse — la caducidad del carrito y la reconciliación de precios
+(las dos mitades de C14), el gate de verificación que bloquea el checkout, y el formateo de
+moneda. El primer suite encontró un bug real: un producto renombrado conservaba el nombre viejo
+en el carrito porque `reconcile` calculaba el nuevo y lo descartaba.
+
+Sin tests de componentes ni Playwright, a propósito: renderizar una página afirmaría sobre todo
+maquetación, y lo que puede costar dinero es la lógica.
 
 ## 5. CI — **Funciona**
 
 `.github/workflows/ci.yml`, en cada push y PR a `main` y `develop`. Primera ejecución en verde.
 
 Tres jobs: backend (build con `-warnaserror`, suite, compuerta de migraciones), frontend
-(`npm ci`, lint, build, audit bloqueante en `high`), y **contenedor** — que construye la imagen,
+(`npm ci`, lint, **test**, build, audit bloqueante en `high`), y **contenedor** — que construye la imagen,
 aplica las migraciones tal como las invoca `release_command`, arranca contra un PostgreSQL real y
 comprueba que `/health`, `/api/products` y `/api/shop/status` responden 200.
 
@@ -128,16 +140,20 @@ Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el lo
 | C9 | Solo existe el evento `orderCreated`; el cliente no se entera de que su pedido está listo. Fase 3. |
 | C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
 | C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
+| — | Las filas de `idempotency_keys` no se podan nunca. A ~1 por pedido, años de margen. |
+| — | El SDK compila en bandas distintas: el job `backend` usa el 10.0.204 de `global.json`, y el `container` el 10.0.302 que trae la imagen `sdk:10.0` (`rollForward: latestFeature` lo permite). Apretar el pin rompería a quien no tenga esa versión; decisión deliberada pendiente. |
 | I12 | Sin SEO ni Open Graph ni JSON-LD. Fase 3, y **depende del dominio**. |
 
 ## 9. Compuertas de despliegue — **Falla hasta que se desplieguen**
 
-Ninguna se puede cerrar sin desplegar de verdad. Están anotadas también en `fly.toml`.
+Ninguna se puede cerrar sin desplegar de verdad. Las dos primeras están anotadas en `fly.toml`;
+la tercera, en la cabecera de `deploy.yml`. La tarea viva es `docs/tasks/008-first-deployment.md`.
 
 - **S3 — sigue abierto.** `ForwardedHeaders` no confía en ningún proxy, así que detrás del de
   Fly cada petición compartiría una sola partición de rate limit y el login quedaría a 5/min
-  para todo internet. Hay que poblar `ForwardedHeaders__KnownProxies` con el rango real de Fly y
-  verificarlo con un `X-Forwarded-For` falsificado.
+  para todo internet. Hay que poblar **`ForwardedHeaders__KnownNetworks`** con el rango real de
+  Fly — `KnownProxies` va por `IPAddress.Parse` y revienta al arranque con un CIDR — y verificarlo
+  con un `X-Forwarded-For` falsificado.
 - **La cabecera `Host` del health check** de `fly.toml` es una suposición razonada. Si no coincide
   con la que envía el verificador de Fly, `AllowedHosts` la rechaza con 400 y el despliegue nunca
   se pone verde — por un motivo que no se parece en nada a un problema de filtrado de hosts.
@@ -149,8 +165,9 @@ Ninguna se puede cerrar sin desplegar de verdad. Están anotadas también en `fl
 
 - **El error boundary del frontend nunca ha renderizado.** Nada en la aplicación lanza a
   demanda, así que verlo exige romper algo a propósito.
-- **El frontend no tiene tests.** Lint, tipos y build coinciden, y las clases de Tailwind se
-  comprobaron contra el CSS compilado, pero nada afirma comportamiento.
+- **No hay tests de componentes ni de extremo a extremo.** Los 31 tests de frontend cubren
+  lógica —carrito, verificación de precios, formato de moneda—; nada renderiza una página ni
+  recorre el flujo completo de pedido en un navegador.
 
 Sentry **sí** quedó verificado de punta a punta el 2026-08-09: se detuvo PostgreSQL, se provocó
 un 500 real en `/api/orders/{token}`, y el evento llegó a Sentry con la URL como
@@ -159,8 +176,12 @@ un 500 real en `/api/orders/{token}`, y el evento llegó a Sentry con la URL com
 
 ## 11. Documentación — **Funciona**
 
-Purgada el 2026-08-09. **18 archivos, 4.500 líneas eliminadas** — el markdown del repositorio
-pasó de 7.253 a unas 2.750 líneas.
+Purgada el 2026-08-09 en dos pasadas: primero los 18 documentos de fase (4.500 líneas), después
+`AI-TEAM-WORKFLOW.md` y las tareas entregadas. El markdown trackeado pasó de **unas 6.800 líneas
+a unas 1.500**: menos de la cuarta parte.
+
+(Las cifras de este archivo se redondean a propósito donde el número exacto no aporta. Una cifra
+exacta sobre el propio repositorio caduca con la siguiente edición, incluida la que la escribe.)
 
 Se borraron los 10 `PHASE*.md` del backend, los 7 del frontend y `SETUP.md`. Describían un
 código que ya no existe: un `OrderStatus.Cancelled` eliminado, cinco documentos que daban Stripe
@@ -180,12 +201,18 @@ En su lugar hay dos documentos que el código no puede sustituir:
 Los README de backend y frontend ya no apuntan a archivos borrados, y sus datos de stack están
 al día.
 
-Las tareas 003–005 ya no dicen `Status: Planned`: dicen `Entregada` con su commit.
+`AI-TEAM-WORKFLOW.md` se redujo a menos de la mitad: fuera los cinco prompts enlatados y las dos
+secciones históricas, y **dentro las lecciones que esta fase costó caro** — verificar
+ejecutando el artefacto, comprobar que un test falla sin su arreglo, mirar `git status` y no
+`git diff` antes de commitear, desconfiar de los comentarios que justifican algo, y actualizar
+este mismo archivo en el cambio que lo desactualiza.
 
-**Queda pendiente:** `AI-TEAM-WORKFLOW.md` sigue en 256 líneas cuando el propio plan sugería
-recortarlo a unas 60 — los cuatro prompts enlatados son la parte que menos aporta. Y las cuatro
-tareas de `docs/tasks/003-006` suman ~1.140 líneas de proceso para justificar unos tests; a
-diferencia de los PHASE **no mienten**, solo son largas.
+También se archivaron las tareas 001–006, entregadas hace tiempo: ~1.200 líneas de proceso para
+justificar unos tests. A diferencia de los PHASE no mentían, solo pesaban. `007` también se
+archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de ella es ahora
+`008-first-deployment.md`: el primer despliegue y el cierre de S3 con evidencia.
+
+**El markdown trackeado quedó en unas 1.500 líneas, desde unas 6.800.**
 
 ---
 
@@ -196,12 +223,13 @@ diferencia de los PHASE **no mienten**, solo son largas.
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (230; frontend sin cobertura) |
+| 4 | Tests | Funciona (280: 249 backend + 31 frontend) |
 | 5 | CI | Funciona |
+| 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
 | 8 | Hallazgos P1 | Riesgo, ninguno bloquea el lanzamiento |
 | 9 | Compuertas de despliegue | Falla hasta desplegar |
-| 10 | Verificación | Sentry y R2 cerrados; error boundary y frontend sin ejercitar |
+| 10 | Verificación | Sentry y R2 cerrados; el error boundary sigue sin renderizar nunca |
 | 11 | Documentación | Funciona (4.500 líneas eliminadas; ARCHITECTURE y RUNBOOK escritos) |
 
 **Veredicto:** el diagnóstico de la auditoría original —"mejor construido de lo que está
@@ -215,11 +243,13 @@ que arrastra a Resend, al dominio propio de las imágenes y al `AllowedHosts` re
 
 **Depende de si hay dominio.**
 
-**Sin dominio** — la purga documental ya está hecha (sección 11). Queda: **crear el primer
-administrador de producción sin `psql`**, que hoy es el hueco más concreto (ver `RUNBOOK.md`);
-los tests de frontend; el seguimiento del pedido en vivo para el cliente; y el botón de **pausar
-pedidos** para el barista, que es probablemente la función que decide si el dueño sigue usando el
-sistema en una mañana saturada.
+**Sin dominio** — ya están hechas la purga documental (sección 11), el comando para crear el
+primer administrador (`create-admin`, ver `RUNBOOK.md`) y los primeros tests de frontend.
+
+Queda: el **seguimiento del pedido en vivo** para el cliente, que hoy no se entera de que su
+pedido está listo (C9); el botón de **pausar pedidos** para el barista, que es probablemente la
+función que decide si el dueño sigue usando el sistema en una mañana saturada; y los hallazgos
+P1 de la sección 8 — bloqueo por intentos fallidos, token de concurrencia, paginación.
 
 **Con dominio** — desplegar, y cerrar las tres compuertas de la sección 9 en el mismo movimiento.
 El SEO de la Fase 3 también se desbloquea ahí: hoy el enlace en Instagram, que es el canal real

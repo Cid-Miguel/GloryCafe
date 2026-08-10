@@ -7,9 +7,16 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Restore before the source is copied, so a change to a .cs file does not
-# invalidate the package layer. global.json comes along because it pins
-# the SDK feature band and the build must fail here, not silently roll to
-# another one.
+# invalidate the package layer.
+#
+# global.json comes along, but be clear about what it does here: it asks
+# for 10.0.204 with rollForward "latestFeature", which accepts any feature
+# band at or above 2xx. The sdk:10.0 tag currently ships 10.0.302, so this
+# stage builds on 3xx while CI's backend job — where setup-dotnet installs
+# the exact version from global.json — builds on 2xx. Same solution, two
+# SDK bands. Tightening the pin is a deliberate change with its own
+# trade-off (it would break whichever side does not have the pinned SDK);
+# tracked in CURRENT-STATE.md rather than fixed in passing.
 COPY global.json ./
 COPY glorycafe-api/GloryCafe.sln ./glorycafe-api/
 COPY glorycafe-api/src/GloryCafe.Domain/GloryCafe.Domain.csproj ./glorycafe-api/src/GloryCafe.Domain/
@@ -48,17 +55,27 @@ RUN dotnet tool restore \
 # "-extra" rather than the bare chiselled tag, and this is not optional:
 # the bare image has no /usr/share/zoneinfo, so
 # TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane") throws and
-# SystemClock's type initializer dies. The app still starts, /health still
-# reports Healthy because it only asks the database, and the menu still
-# renders — but every order, every pickup window and every confirmation
-# email fails, because all of them read the clock. Found by running the
-# image, not by any test: the developer machine and CI both have tzdata.
+# SystemClock's type initializer dies — taking every order, every pickup
+# window and every confirmation email with it, because all of them read
+# the clock.
+#
+# When this was found /health only asked the database, so the app started,
+# reported Healthy, and served a menu on which no order could be placed.
+# It now also checks the business timezone, so a bare image fails its
+# health check and blue-green refuses to route to it. That guard exists
+# because of this tag — it is not a reason to drop back to it.
+#
+# Found by running the image, not by any test: the developer machine and
+# CI both have tzdata.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS runtime
 WORKDIR /app
 
-# The chiselled images already run as a non-root user (uid 64198). Named
-# rather than assumed, because it is the sort of default that changes
-# quietly between tags.
+# The chiselled images already run as a non-root user. This uses
+# $APP_UID rather than a literal precisely because the number is the tag's
+# to choose: aspnet:10.0-noble-chiseled-extra currently sets APP_UID=1654.
+# An earlier version of this comment named a different number as verified
+# fact, which is the failure mode a comment like this is supposed to
+# prevent.
 USER $APP_UID
 
 COPY --from=build /app .

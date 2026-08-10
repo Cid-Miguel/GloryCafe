@@ -79,6 +79,7 @@ Frontend, from `glorycafe-frontend/`:
 ```bash
 npm ci
 npm run lint
+npm test
 npm run build
 ```
 Verify actual paths and scripts before execution.

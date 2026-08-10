@@ -24,8 +24,10 @@ namespace GloryCafe.API.Infrastructure;
 ///  - reserved but not completed     → 409 (original still in flight)
 ///  - action failed      → reservation deleted so the retry can execute
 ///
-/// Rows accumulate ~1/order; pruning by CreatedAt is a Phase 2 cleanup
-/// job (see docs/tasks/007).
+/// Rows accumulate ~1/order and nothing prunes them. At a cafe's volume
+/// that is years away from mattering, which is why it keeps being
+/// deferred — tracked in CURRENT-STATE.md §8 so it stops living only in
+/// this comment.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class IdempotencyKeyFilterAttribute : Attribute, IAsyncActionFilter

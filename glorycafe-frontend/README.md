@@ -39,8 +39,8 @@ The per-phase docs were removed: they described a codebase that no longer
 exists. Git history has them if anyone needs the archaeology.
 
 - [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) — how the pieces fit,
-  including why the API returns absolute image URLs and why the admin panel
-  is a separate bundle.
+  including why the API returns absolute image URLs rather than paths.
 - [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) — deploy and incident response.
 - [`../docs/CURRENT-STATE.md`](../docs/CURRENT-STATE.md) — what is verified and
   what is not.
+- [`../docs/DECISIONS.md`](../docs/DECISIONS.md) — standing decisions and why.

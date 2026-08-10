@@ -1,256 +1,103 @@
 # AI Team Workflow — Glory Cafe
 
-## Purpose
+## La regla
 
-Use Codex and Claude Code as a small, controlled engineering team.
+> Un agente implementa. El otro revisa. El repositorio es la fuente de verdad compartida.
 
-The core rule is:
+Dos agentes no editan el mismo árbol de trabajo a la vez.
 
-> One agent implements. The other reviews. The repository is the shared source of truth.
+## El ciclo
 
-Do not let two agents edit the same working tree at the same time.
+1. **Definir la tarea** y sus criterios de aceptación. Un sub-bloque que quepa en una revisión.
+2. **Implementar.** Un solo agente. Sin ampliar el alcance, sin arreglar cosas no relacionadas.
+3. **Verificar.** Build, tests, y lo que corresponda ejecutar de verdad (ver abajo).
+4. **Escribir el resumen para el revisor** antes de commitear, no después.
+5. **Revisar.** El agente que no implementó. Hallazgos ordenados por severidad.
+6. **Corregir** lo confirmado, o argumentar por qué no. Nunca descartar en silencio.
+7. **Repetir 4–6** hasta que el revisor dé el visto bueno.
+8. **Commitear.** Lo hace el dueño del proyecto.
 
-## Recommended roles
+Los roles pueden intercambiarse entre tareas.
 
-### Architect / Product Engineer
+## Lo que esta fase enseñó y conviene no reaprender
 
-Use this role before implementation when requirements or architecture are unclear.
+Seis cosas costaron caro. Están aquí porque ninguna es evidente.
 
-Responsibilities:
+**Un defecto de despliegue no se cierra leyendo código ni pasando tests. Se cierra ejecutando el
+artefacto.** Tres defectos de la Fase 2 pasaron una suite entera en verde y solo aparecieron al
+correr el contenedor: la imagen sin tzdata (la app arrancaba sana y todo pedido fallaba), un
+`null` que impedía arrancar con R2, y `release_command` reemplazando `CMD` y no `ENTRYPOINT`.
+Ninguna máquina de desarrollo puede reproducirlos.
 
-- Understand the business need.
-- Define acceptance criteria.
-- Inspect the current architecture.
-- Propose a small vertical slice.
-- Identify risks and product decisions.
-- Avoid editing code initially.
+**Un test que no falla sin su arreglo no prueba nada.** Ha pasado tres veces en este proyecto:
+un test que tomaba una rama distinta de la que decía, otro que comparaba dos suposiciones, otro
+que medía el mismo caso trivial dos veces. Antes de dar un test por bueno, quítale el arreglo y
+comprueba que se pone rojo por el motivo correcto.
 
-Prompt:
+**Los archivos nuevos no aparecen en `git diff`.** Tres veces estuvo a punto de irse un commit
+sin la pieza principal: `global.json`, la carpeta de tests de seguridad, los documentos de
+observabilidad. Revisar `git status --short` antes de cada commit, no `git diff`.
 
-```text
-Act as the Architect and Product Engineer for Glory Cafe.
+**Los comentarios que justifican algo son donde se esconden los errores.** Varias veces el
+comentario afirmaba exactamente lo que el código no hacía. Si un comentario explica por qué algo
+es correcto, esa es la línea que hay que verificar primero.
 
-Read AGENTS.md, the relevant documentation and the current code.
-Do not edit files.
+**`CURRENT-STATE.md` se actualiza en el mismo cambio que lo desactualiza.** Se quedó obsoleto
+tres veces en un día, siempre igual: se escribe una vez y el trabajo sigue. Como es el archivo que
+responde "qué sigue", desfasado manda al siguiente agente a rehacer algo ya terminado.
 
-For this need:
-[DESCRIBE THE NEED]
+**Arreglar la línea señalada no agota la clase de defecto.** Una revisión encuentra una
+instancia; el resto sigue ahí, en archivos que nadie abrió porque nadie los señaló. La
+documentación de este proyecto necesitó cuatro rondas de a un hallazgo antes de que un barrido
+sobre *todos* los archivos encontrara veintidós de golpe.
 
-Return:
-1. expected behavior;
-2. acceptance criteria;
-3. user flow;
-4. affected layers and likely files;
-5. security and data risks;
-6. a small implementation plan;
-7. only the decisions that genuinely block implementation.
+Corolario que costó su propia ronda: **un barrido verifica el estado en que se ejecuta.** Si
+corre antes de tus cambios, no los cubre — y las referencias que rompes al arreglar algo son
+justo las que nadie va a buscar.
 
-Separate verified facts from assumptions.
-```
+## Roles
 
-### Implementer
+**Arquitecto** — antes de implementar, cuando el requisito o la arquitectura no están claros.
+No edita. Define comportamiento esperado, criterios de aceptación, capas afectadas, riesgos, y
+solo las decisiones que realmente bloquean.
 
-Use one agent only for the active implementation.
+**Implementador** — inspecciona el código actual y `git status` antes de tocar nada, expone el
+plan, implementa la tarea acordada, ejecuta la verificación y reporta lo que cambió. No commitea.
 
-Responsibilities:
+**Revisor** — normalmente el agente que no implementó. Busca errores funcionales, regresiones,
+criterios incumplidos, validación ausente, problemas de concurrencia, contratos rotos entre
+backend y frontend, tests débiles y cambios fuera de alcance.
 
-- Implement the approved task.
-- Preserve architecture boundaries.
-- Run relevant verification.
-- Report exactly what changed.
-- Avoid expanding the scope.
+Cada hallazgo lleva **evidencia, escenario de fallo, archivo afectado y el arreglo más pequeño**,
+ordenados: Crítico, Alto, Medio, Bajo. Si no hay hallazgos, decir qué se verificó.
 
-Prompt:
+**Revisor de seguridad** — obligatorio para autenticación, autorización, pagos, subidas de
+archivos, datos personales, despliegue y cambios de dependencias. Evalúa además sesiones y
+secretos, XSS/CSRF/inyección/SSRF, manipulación de precios o de estado, firmas de webhook,
+reproducción e idempotencia, y configuración de producción. Cada hallazgo con su mitigación y
+cómo verificarla.
 
-```text
-Act as the Implementer for Glory Cafe.
+## Honestidad en los informes
 
-Read AGENTS.md and:
-[PATH TO THE TASK FILE]
+- No declarar éxito de una comprobación que no se ejecutó o que falló.
+- Separar lo verificado de lo supuesto, siempre.
+- Si algo quedó sin verificar, decir **qué** y **por qué**, no omitirlo.
 
-Before editing:
-- inspect the current implementation;
-- check git status;
-- summarize the plan;
-- identify affected files.
+Esto no es cortesía: la mitad de los defectos graves de este proyecto se encontraron porque
+alguien dijo "esto no lo probé" en vez de dejarlo pasar.
 
-Implement only the agreed task.
-Run relevant verification and review git diff.
+## Subagentes
 
-Do not commit.
-Do not fix unrelated issues.
-Do not claim success when a check was not executed or failed.
-```
+Útiles para lectura o análisis independiente: localizar dónde se calcula algo, revisar backend y
+frontend por separado, analizar logs largos, evaluar el impacto de una migración.
 
-### QA / Code Reviewer
+No usarlos para editar los mismos archivos, para compensar una tarea mal definida, para producir
+varias implementaciones completas que compitan, ni para decisiones de producto sin resolver.
 
-The reviewer should normally be the agent that did not implement the task.
+## Git
 
-Responsibilities:
+Un solo árbol de trabajo. Worktrees solo si dos tareas son genuinamente independientes: cada uno
+con su rama, una tarea clara, un agente, y sin archivos solapados.
 
-- Review the diff and related code.
-- Find regressions and missing cases.
-- Check backend/frontend contracts.
-- Check tests and scope.
-- Classify findings by severity.
-- Avoid rewriting the entire feature.
-
-Prompt:
-
-```text
-Act as QA Engineer and code reviewer for Glory Cafe.
-
-Read AGENTS.md.
-Do not edit files yet.
-
-Review the current diff for:
-[TASK]
-
-Check:
-- functional errors;
-- regressions;
-- missed acceptance criteria;
-- missing validation;
-- concurrency issues;
-- backend/frontend contract mismatches;
-- weak or missing tests;
-- unrelated changes.
-
-List findings first, ordered:
-Critical, High, Medium, Low.
-
-For each finding include:
-- evidence;
-- failure scenario;
-- affected file or area;
-- smallest suggested fix.
-
-If no issues are found, state what was verified.
-```
-
-### Security Reviewer
-
-Use this role for authentication, authorization, payments, uploads, personal data,
-deployment and dependency changes.
-
-Prompt:
-
-```text
-Act as an authorized security reviewer for Glory Cafe.
-
-Read AGENTS.md and review only:
-[SCOPE]
-
-Do not edit files yet.
-
-Evaluate:
-- authentication and authorization;
-- sessions and secrets;
-- input validation;
-- XSS, CSRF, injection and SSRF where applicable;
-- personal data exposure;
-- price or state manipulation;
-- uploads;
-- webhook signatures, replay and idempotency;
-- sensitive logging;
-- production configuration.
-
-Prioritize concrete, exploitable findings.
-For each finding include a mitigation and verification method.
-```
-
-## Standard workflow
-
-1. Define the task and acceptance criteria.
-2. Save it under `docs/tasks/`.
-3. Choose one Implementer.
-4. Run build, lint and tests.
-5. Use the other agent as QA Reviewer.
-6. Correct only confirmed findings.
-7. Review the final diff yourself.
-8. Make the commit yourself.
-
-Example:
-
-```text
-Planning: ChatGPT
-Implementation: Codex
-Review: Claude Code
-Corrections: Codex
-Commit: project owner
-```
-
-The tools can swap roles between tasks.
-
-## Subagents
-
-Use subagents for independent reading or analysis, such as:
-
-- locating every place where totals are calculated;
-- reviewing backend and frontend separately;
-- inspecting tests and documentation;
-- analysing long logs;
-- reviewing a migration impact.
-
-Do not use subagents to:
-
-- edit the same files;
-- compensate for an unclear task;
-- create several complete competing implementations;
-- make unresolved product decisions;
-- run destructive operations without supervision.
-
-## Git and parallel work
-
-Start with one working tree.
-
-Only use Git worktrees when two tasks are genuinely independent and you are
-comfortable resolving branches and conflicts.
-
-Each worktree must have:
-
-- its own branch;
-- one clearly defined task;
-- one active implementing agent;
-- no overlapping files where possible.
-
-## First task after returning to the project
-
-Do not start with Stripe or a new feature.
-
-Create an audit task that verifies:
-
-1. repository status and branches;
-2. installed versions;
-3. dependency restoration;
-4. PostgreSQL availability;
-5. backend build and tests;
-6. API startup;
-7. frontend lint and build;
-8. frontend startup;
-9. public ordering flow;
-10. admin login and inventory;
-11. order workflow and SignalR;
-12. password rotation;
-13. email in log mode.
-
-Record results in `docs/CURRENT-STATE.md` using:
-
-- Working
-- Failing
-- Not verified
-- Risks
-- Recommended next task
-
-## Roadmap after the audit
-
-1. Repair reproducible environment or application failures.
-2. Establish automated test coverage.
-3. Complete pre-deployment security hardening.
-4. Integrate payments safely.
-5. Prepare production infrastructure and observability.
-6. Pilot the system with the cafe.
-7. Extract a reusable ecommerce template after the cafe product is stable.
-
-Do not build a multi-tenant platform before one real business uses the product
-successfully.
+Las ramas de trabajo se publican pronto. Doce commits vivieron en un solo disco más tiempo del
+razonable.

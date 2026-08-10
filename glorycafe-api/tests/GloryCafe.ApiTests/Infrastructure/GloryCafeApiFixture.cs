@@ -133,7 +133,8 @@ public sealed class GloryCafeApiFixture : IAsyncLifetime
         // Every test shares the loopback address, so they all land in one
         // rate-limit partition and the suite would throttle itself. The
         // limiter itself is not what these tests cover — its behaviour
-        // behind a real proxy is a Phase 2 gate (S3).
+        // behind a real proxy is a deployment gate (S3), tracked in
+        // docs/tasks/008-first-deployment.md.
         ["RateLimiting__GlobalPerMinute"] = "100000",
         ["RateLimiting__OrdersPerMinute"] = "100000",
         ["RateLimiting__LoginPerMinute"] = "100000",
