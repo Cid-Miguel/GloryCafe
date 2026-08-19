@@ -40,7 +40,10 @@ exists. Git history has them if anyone needs the archaeology.
 
 - [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) — how the pieces fit,
   including why the API returns absolute image URLs rather than paths.
-- [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) — deploy and incident response.
+- [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) — deploy and incident response. Deploying this
+  frontend is its own section: the API URL is baked into the bundle at build time, and Pages'
+  SPA fallback — what keeps a shared order link working — switches off if a top-level
+  `404.html` ever appears in `public/`.
 - [`../docs/CURRENT-STATE.md`](../docs/CURRENT-STATE.md) — what is verified and
   what is not.
 - [`../docs/DECISIONS.md`](../docs/DECISIONS.md) — standing decisions and why.

@@ -1,6 +1,8 @@
 # Task: GC-008 · Primer despliegue y cierre de S3
 
-**Status:** Bloqueada — necesita la app en Fly y el `FLY_API_TOKEN` (trámite del dueño).
+**Status:** Bloqueada — necesita una cuenta de Fly con la app creada. El `FLY_API_TOKEN` solo
+hace falta para desplegar por `deploy.yml`; a mano basta con `flyctl auth login`. **No la bloquea
+el dominio.**
 
 Sustituye a GC-007, archivada: todo su contenido salvo esto se entregó en la Fase 1
 (el historial de git la conserva). Lo único que quedó vivo de ella es esta tarea.
@@ -11,14 +13,18 @@ apunta a la numeración de la auditoría original, no a un archivo de tarea.
 
 ## Business problem
 
-El proyecto está listo para desplegarse y nunca se ha desplegado. Tres cosas solo pueden
-verificarse contra la plataforma real, y una de ellas — S3 — es el único hallazgo abierto que
+El proyecto está listo para desplegarse y nunca se ha desplegado. Varias cosas solo pueden
+verificarse contra la plataforma real, y entre ellas S3 es el único hallazgo abierto que
 **bloquea el despliegue**. S2 y S4 siguen abiertos y no lo bloquean; ver `CURRENT-STATE.md` §8.
+
+**No hace falta dominio.** `glorycafe-api.fly.dev` y `<proyecto>.pages.dev` son gratuitos y
+suficientes para todo lo de aquí. Lo que el dominio desbloquea —Resend, imágenes fuera de
+`r2.dev`, `AllowedHosts` real, SEO— está fuera de alcance más abajo.
 
 ## Goal
 
-La API sirviendo en Fly con los tres endpoints de humo en 200, y S3 **cerrado con evidencia**,
-no solo configurado.
+El sistema completo en vivo: la API en Fly con los tres endpoints de humo en 200, el frontend en
+Cloudflare Pages hablando con ella, y S3 **cerrado con evidencia**, no solo configurado.
 
 ## Scope
 
@@ -34,6 +40,10 @@ procedimiento completo. En resumen:
    último recurso con `psql`.
 4. **Cerrar S3**: poblar `ForwardedHeaders__KnownNetworks` con el rango real del front-end
    de Fly, y verificar con las dos pruebas de abajo.
+5. Desplegar el frontend en Cloudflare Pages y abrir el CORS hacia su origen
+   (RUNBOOK § "Desplegar el frontend"). Es un segundo despliegue con trampas propias: la URL de
+   la API va horneada en el bundle, y el fallback de SPA de Pages depende de que no exista un
+   `404.html` de nivel superior.
 
 ## Out of scope
 
@@ -49,6 +59,13 @@ Convertir `deploy.yml` a push-a-main — eso corresponde al commit que cierre es
     partición del rate limiter;
   - fallar el login 5 veces desde una red no bloquea el login desde otra red distinta.
 - Los eventos de error llegan a Sentry etiquetados `Production`.
+- **El frontend sirve el flujo entero desde un teléfono**, y en particular: un enlace directo a
+  `/shop` carga tras un refresco (el fallback de SPA funciona en Pages, hoy no verificado), un
+  pedido llega hasta la confirmación, y **el enlace `/order/<token>` compartido a otro dispositivo
+  muestra el número de pedido**. Ese último paso ejercita a la vez el fallback, el CORS, el token
+  público y la API.
+- Al barista le aparecen los pedidos nuevos en vivo. Si no, sospechar antes que nada de una barra
+  final en `VITE_API_BASE_URL`: rompe SignalR y **solo** SignalR.
 
 ## Security and data
 

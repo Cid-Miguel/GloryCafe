@@ -1,8 +1,9 @@
 # Glory Cafe — Estado actual
 
-Fecha: 2026-08-09
-Alcance: estado del proyecto tras la **Fase 2** y los tres primeros sub-bloques de la Fase 3
-(purga documental, comando de administrador, primeros tests de frontend).
+Fecha: 2026-08-19
+Alcance: estado del proyecto tras la **Fase 2** y los sub-bloques hechos de la Fase 3 (purga
+documental, comando de administrador, primeros tests de frontend, procedimiento de despliegue
+del frontend).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -141,13 +142,15 @@ Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el lo
 | C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
 | C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
 | — | Las filas de `idempotency_keys` no se podan nunca. A ~1 por pedido, años de margen. |
+| — | **Los orígenes CORS de desarrollo sobreviven a producción.** Una variable de entorno sobrescribe el elemento del array en su índice, no reemplaza el array, y `appsettings.json` trae dos orígenes `localhost:5173`. Fijar solo `Cors__AllowedOrigins__0` deja vivo el `__1` — verificado. El `RUNBOOK` ya manda pisar los dos índices; el arreglo de fondo es mover esos dos valores a `appsettings.Development.json`, que es donde no pueden filtrarse. |
 | — | El SDK compila en bandas distintas: el job `backend` usa el 10.0.204 de `global.json`, y el `container` el 10.0.302 que trae la imagen `sdk:10.0` (`rollForward: latestFeature` lo permite). Apretar el pin rompería a quien no tenga esa versión; decisión deliberada pendiente. |
 | I12 | Sin SEO ni Open Graph ni JSON-LD. Fase 3, y **depende del dominio**. |
 
 ## 9. Compuertas de despliegue — **Falla hasta que se desplieguen**
 
-Ninguna se puede cerrar sin desplegar de verdad. Las dos primeras están anotadas en `fly.toml`;
-la tercera, en la cabecera de `deploy.yml`. La tarea viva es `docs/tasks/008-first-deployment.md`.
+Ninguna se puede cerrar sin desplegar de verdad. Las de S3 y la cabecera `Host` están anotadas en
+`fly.toml`; la de `deploy.yml`, en su propia cabecera; la del frontend, en `RUNBOOK.md`. La tarea
+viva es `docs/tasks/008-first-deployment.md`.
 
 - **S3 — sigue abierto.** `ForwardedHeaders` no confía en ningún proxy, así que detrás del de
   Fly cada petición compartiría una sola partición de rate limit y el login quedaría a 5/min
@@ -160,6 +163,13 @@ la tercera, en la cabecera de `deploy.yml`. La tarea viva es `docs/tasks/008-fir
 - **`deploy.yml` nunca se ha ejecutado.** No existe la aplicación en Fly ni el token. Es
   `workflow_dispatch` a propósito: automatizar un push a producción antes de que alguien haya
   visto ocurrir un despliegue es cómo el primero se convierte en el primer incidente.
+- **El frontend tampoco se ha desplegado nunca.** El procedimiento existe desde el 2026-08-19
+  (`RUNBOOK.md` § "Desplegar el frontend"), y lo que depende del build está verificado ejecutándolo:
+  que `VITE_API_BASE_URL` queda horneada en el bundle, que una barra final produce `//hubs/orders`
+  y rompe solo SignalR. **Nada de Cloudflare Pages está verificado ejecutándolo**, solo contra su
+  documentación: que el fallback de SPA sea automático mientras no exista un `404.html` de nivel
+  superior —sin él, `/order/<token>` vuelve a romperse al refrescar, que es justo lo que C10
+  arregló— y el `NODE_VERSION` que necesita el `engines` del `package.json`.
 
 ## 10. No verificado
 
@@ -194,9 +204,10 @@ En su lugar hay dos documentos que el código no puede sustituir:
 - **`docs/ARCHITECTURE.md`** — las fronteras entre capas, el ciclo de vida del pedido, el
   mecanismo del número diario, las reglas del dinero, por qué la base guarda claves y no URLs, y
   qué se decidió deliberadamente no construir.
-- **`docs/RUNBOOK.md`** — desplegar, volver atrás, migraciones, secretos, dónde están los logs y
-  qué hacer a las 6am. Encabezado con un aviso de que **nada de él se ha ejecutado todavía**,
-  porque un runbook que finge estar probado es peligroso justo a la hora en que se usa.
+- **`docs/RUNBOOK.md`** — desplegar la API, desplegar el frontend, volver atrás, migraciones,
+  secretos, dónde están los logs y qué hacer a las 6am. Encabezado con un aviso de que **nada de
+  él se ha ejecutado todavía**, porque un runbook que finge estar probado es peligroso justo a la
+  hora en que se usa.
 
 Los README de backend y frontend ya no apuntan a archivos borrados, y sus datos de stack están
 al día.
@@ -234,26 +245,33 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 
 **Veredicto:** el diagnóstico de la auditoría original —"mejor construido de lo que está
 desplegado"— ya no aplica al código. Aplica ahora a **la cuenta**: el proyecto está listo para
-desplegarse y no hay dónde desplegarlo. Lo que falta no es ingeniería sino trámites — el dominio,
-que arrastra a Resend, al dominio propio de las imágenes y al `AllowedHosts` real.
+desplegarse y no hay dónde desplegarlo. Lo que falta no es ingeniería sino trámites, y son **dos
+distintos que conviene no confundir**: la cuenta de Fly (pide tarjeta, ~US$5/mes) desbloquea el
+despliegue entero sobre subdominios gratuitos; el dominio propio desbloquea Resend, las imágenes
+fuera de `r2.dev`, el `AllowedHosts` real y el SEO. **El primero no depende del segundo.**
 
 ---
 
 ## Próxima tarea recomendada
 
-**Depende de si hay dominio.**
+**Depende de qué trámite se destrabe primero, y son dos independientes.**
 
-**Sin dominio** — ya están hechas la purga documental (sección 11), el comando para crear el
-primer administrador (`create-admin`, ver `RUNBOOK.md`) y los primeros tests de frontend.
+**Con cuenta de Fly, sin dominio — se puede desplegar entero.** Sobre `glorycafe-api.fly.dev` y
+`<proyecto>.pages.dev`, los dos gratuitos. Es GC-008, y sirve para tener el sitio en un teléfono y
+enseñarlo. Cierra de paso las compuertas de la sección 9, que solo se cierran desplegando. Las
+limitaciones conocidas de operar así —sin emails, S3 abierto, imágenes por `r2.dev` y un sitio
+realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el frontend".
+
+**Sin ninguno de los dos** — ya están hechas la purga documental (sección 11), el comando para
+crear el primer administrador (`create-admin`, ver `RUNBOOK.md`) y los primeros tests de frontend.
 
 Queda: el **seguimiento del pedido en vivo** para el cliente, que hoy no se entera de que su
 pedido está listo (C9); el botón de **pausar pedidos** para el barista, que es probablemente la
 función que decide si el dueño sigue usando el sistema en una mañana saturada; y los hallazgos
 P1 de la sección 8 — bloqueo por intentos fallidos, token de concurrencia, paginación.
 
-**Con dominio** — desplegar, y cerrar las tres compuertas de la sección 9 en el mismo movimiento.
-El SEO de la Fase 3 también se desbloquea ahí: hoy el enlace en Instagram, que es el canal real
-del negocio, renderiza una tarjeta vacía.
+**Con dominio** — Resend, las imágenes fuera de `r2.dev`, el `AllowedHosts` real y el SEO de la
+Fase 3: hoy el enlace en Instagram, que es el canal real del negocio, renderiza una tarjeta vacía.
 
 **Lo que no debe hacerse todavía:** Stripe. El gatillo está escrito en `docs/DECISIONS.md` D-001
 y requiere tres condiciones a la vez, ninguna de las cuales se puede evaluar sin haber operado.

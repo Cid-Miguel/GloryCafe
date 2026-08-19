@@ -52,10 +52,25 @@ flyctl secrets set \
   Storage__R2__SecretAccessKey="..." \
   AllowedHosts="glorycafe-api.fly.dev" \
   Storage__PublicBaseUrl="https://pub-<id>.r2.dev" \
-  Cors__AllowedOrigins__0="https://<el-frontend>.pages.dev"
+  Cors__AllowedOrigins__0="https://<el-frontend>.pages.dev" \
+  Cors__AllowedOrigins__1="https://<el-frontend>.pages.dev"
 ```
 
 `Jwt__SigningKey` debe medir 32 caracteres o más; la aplicación se niega a arrancar si no.
+
+**El origen va repetido a propósito, y omitirlo deja un agujero.** Una variable de entorno
+sobrescribe el elemento del array *en ese índice*; no reemplaza el array. `appsettings.json` trae
+dos orígenes de desarrollo, así que fijar solo el índice 0 deja vivo el 1:
+
+```
+$ Cors__AllowedOrigins__0=https://glorycafe.pages.dev  (con appsettings.json cargado)
+Orígenes que la API aceptaría (2):
+  - https://glorycafe.pages.dev
+  - https://localhost:5173      <-- sigue ahí
+```
+
+**[verificado en local]**, con el mismo orden de proveedores que usa `Program.cs`. Pisar los dos
+índices con el mismo valor es la forma más corta de dejar la lista en un solo origen real.
 
 **`AdminSeed__Password` no aparece en esa lista a propósito: en producción no hace nada.**
 El sembrador corre **solo en Development** (es la otra mitad de la corrección S5: un admin
@@ -171,6 +186,163 @@ El catálogo se crea desde el panel una vez dentro.
 
 ---
 
+## Desplegar el frontend
+
+La API en Fly no sirve ninguna página. Lo que abre el cliente es un build estático de Vite en
+Cloudflare Pages, y es **un segundo despliegue con sus propias trampas** — ninguna de ellas
+compartida con el de la API.
+
+Parece circular (el frontend necesita la URL de la API, y la API necesita el origen del frontend
+para el CORS), pero los dos nombres los eliges tú al crear cada proyecto, así que se saben antes
+de empezar.
+
+### 1. Crear el proyecto en Pages
+
+Cloudflare → Workers & Pages → Create → Pages → conectar el repositorio.
+
+| Ajuste | Valor |
+|---|---|
+| Production branch | `main` |
+| Root directory | `glorycafe-frontend` |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+Y dos variables **de build**:
+
+| Variable | Valor |
+|---|---|
+| `VITE_API_BASE_URL` | `https://glorycafe-api.fly.dev` |
+| `NODE_VERSION` | `22.22.2` |
+
+`NODE_VERSION` está porque `package.json` declara un rango en `engines` que la versión elegida por
+Pages no tiene por qué cumplir. Fijarla evita descubrir un build roto por una versión de Node que
+nadie escogió. **El valor sale de `engines`, no de aquí** — si ese rango cambia, este número lo
+sigue.
+
+### 2. `VITE_API_BASE_URL` se hornea en el build; no se lee al arrancar
+
+Es la diferencia que más confunde viniendo de `flyctl secrets`, que sí son de runtime. Vite
+sustituye la variable **al construir**, y lo que se sube al CDN es el literal ya incrustado:
+
+```
+$ VITE_API_BASE_URL=https://glorycafe-api.fly.dev npm run build
+$ grep -o 'baseURL:`[^`]*`' dist/assets/index-*.js
+baseURL:`https://glorycafe-api.fly.dev`
+```
+
+**[verificado en local]** — y aparece en los dos bundles, porque el panel de administración lleva
+además la URL del hub de SignalR.
+
+Dos consecuencias:
+
+- **Cambiar la URL de la API obliga a reconstruir y redesplegar el frontend.** No hay ajuste que
+  tocar en caliente, ni variable de entorno que valga en el navegador.
+- **Nada secreto cabe en una variable `VITE_`.** Termina en un archivo público. Ahí solo van
+  cosas que ya lo son, como la URL de la API.
+
+### 3. Sin barra final, y el fallo no se parece a su causa
+
+`useOrderNotifications.ts` compone el hub concatenando: `` `${VITE_API_BASE_URL}/hubs/orders` ``.
+Con barra final eso queda `//hubs/orders`, también horneado:
+
+```
+sin barra  → `https://glorycafe-api.fly.dev/hubs/orders`
+con barra  → `https://glorycafe-api.fly.dev//hubs/orders`
+```
+
+Lo desagradable es que **axios sí normaliza la barra y SignalR no** — comprobados los dos con la
+misma URL base: **[verificado en local]**
+
+```
+"https://glorycafe-api.fly.dev"   -> https://glorycafe-api.fly.dev/api/products
+"https://glorycafe-api.fly.dev/"  -> https://glorycafe-api.fly.dev/api/products
+```
+
+Así que con una barra de más el menú, el carrito y el checkout funcionan perfectamente, y lo
+único que falla en silencio es que **al barista dejan de aparecerle los pedidos nuevos en vivo**
+— el fallo más caro del sistema, disfrazado de nada.
+
+### 4. El fallback de SPA: no hay que configurarlo, hay que no romperlo
+
+React Router navega con `history.pushState`, así que `/shop`, `/order/<token>` y `/admin/*` solo
+existen dentro del navegador: no hay ningún archivo con ese nombre. Refrescar con F5 o abrir un
+enlace compartido le pide al CDN un archivo que nunca se construyó.
+
+**Pages ya lo resuelve solo, y la condición es la que importa:**
+
+> "If your project does not include a top-level `404.html` file, Pages assumes that you are
+> deploying a single-page application."
+> — [Serving Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/)
+
+Así que no hace falta ningún `_redirects`. **Lo que hace falta es que nadie añada un `404.html`
+a `glorycafe-frontend/public/`**: el día que aparezca, Pages deja de tratar el sitio como SPA y
+`/order/<token>` vuelve a dar 404 al refrescarse — que es exactamente lo que C10 existe para
+arreglar, roto un nivel por encima del servidor, y sin ningún error que lo delate.
+
+**Y no "por si acaso" tampoco.** Un `_redirects` con `/* /index.html 200` **rompe el sitio
+entero**, porque en Pages las reglas ganan a los archivos:
+
+> "Redirects are always followed, regardless of whether or not an asset matches the incoming
+> request." — [Redirects](https://developers.cloudflare.com/pages/configuration/redirects/)
+
+El catch-all se traga también `/assets/index-*.js` y `/assets/index-*.css`, que llegan al
+navegador como `text/html`. Síntoma: página en blanco.
+
+> Este apartado empezó siendo justo ese archivo, con un comentario que explicaba por qué era
+> seguro. Lo encontró la revisión, y la documentación de Cloudflare dice lo contrario en las dos
+> mitades. Queda anotado porque el modo de falla —desplegar "protección" que rompe el
+> despliegue— es más caro que el que pretendía evitar.
+
+### 5. Abrir el CORS hacia el origen de Pages
+
+Una vez conocido el subdominio de Pages, en el lado de la API — **los dos índices**, por el motivo
+explicado en § "Antes del primer despliegue":
+
+```bash
+flyctl secrets set \
+  Cors__AllowedOrigins__0="https://<proyecto>.pages.dev" \
+  Cors__AllowedOrigins__1="https://<proyecto>.pages.dev"
+```
+
+La política usa `AllowCredentials()`, y eso **prohíbe comodines**: la comparación es de cadena
+exacta, con esquema y sin barra final. `https://glorycafe.pages.dev/` no coincide con
+`https://glorycafe.pages.dev`.
+
+**La trampa son los despliegues de vista previa.** Pages publica cada rama y cada commit en un
+subdominio propio (`<hash>.<proyecto>.pages.dev`). Ninguno está en la lista, así que en una vista
+previa **todas las llamadas fallan por CORS** — y el navegador lo reporta como error de red, que
+se parece muchísimo a que la API esté caída. Para enseñarle el sitio a alguien, usa siempre la URL
+de producción.
+
+### 6. Comprobar desde el móvil, en este orden
+
+El último paso es el que prueba el sistema entero. Los anteriores están para que, si falla, ya
+sepas en qué capa.
+
+1. Abrir la raíz. Si carga, Pages y el build están bien.
+2. Ver el menú con fotos. Si el texto sale y las imágenes no, el problema es
+   `Storage__PublicBaseUrl`, no Pages.
+3. Ir a `/shop` y **refrescar**. Si da 404, es el paso 4 de arriba.
+4. Hacer un pedido de verdad.
+5. En la confirmación, **refrescar** y luego **mandarse el enlace por WhatsApp y abrirlo**. Si el
+   número de pedido sigue ahí las dos veces, funcionan a la vez el fallback de SPA, el CORS, el
+   token público y la API.
+
+### 7. Lo que no va a funcionar todavía, y conviene saberlo antes de enseñarlo
+
+Ninguna de estas cuatro es un fallo: es lo que hay configurado hoy.
+
+- **Nadie recibe email de confirmación.** `Email:Provider` es `log` hasta que haya dominio y
+  Resend. La página de confirmación sí funciona, por su token.
+- **S3 sigue abierto**, así que el límite de login son 5 intentos por minuto **para todo el
+  tráfico junto**. Dos personas probando a la vez pueden bloquearse entre sí.
+- **Las imágenes salen por `r2.dev`**, que Cloudflare limita por tasa y desaconseja para
+  producción. Para una demo va bien; para el negocio hace falta el dominio propio.
+- **El sitio es públicamente alcanzable y los pedidos son reales**: caen en la base de datos y en
+  el tablero del barista. Enseñárselo a alguien está bien; anunciar la URL, todavía no.
+
+---
+
 ## Volver atrás
 
 ```bash
@@ -247,7 +419,11 @@ curl -s -o /dev/null -w "%{http_code}\n" https://glorycafe-api.fly.dev/health
 
 - **Sin respuesta** → `flyctl status`. Si no hay máquinas corriendo, `flyctl machine start`.
 - **503** → la aplicación está viva pero se declara enferma. Sigue al punto 2.
-- **200** → la API está bien; el problema es el frontend o la red. Comprueba Cloudflare Pages.
+- **200** → la API está bien; el problema es el frontend o la red. Mira Cloudflare Pages, y en
+  concreto las dos cosas que fallan sin dar la cara: un origen de Pages que ya no coincide con
+  `Cors__AllowedOrigins__0` — el navegador lo reporta como error de red, no como CORS — y un
+  frontend construido contra una URL de API vieja, que solo se arregla reconstruyendo porque va
+  horneada en el bundle. Ver § Desplegar el frontend.
 
 **2. ¿Qué comprobación falla?** `flyctl logs` y busca `business-timezone` o `database`.
 
