@@ -105,6 +105,40 @@ var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
     .Get<string[]>() ?? Array.Empty<string>();
 
+// appsettings.json ships the two localhost origins the Vite dev server
+// uses, so a fresh clone runs with no configuration at all. They must
+// never survive into a deployment, and the way they survive is subtle:
+// **an environment variable overrides an array element, it does not
+// replace the array.** Setting Cors__AllowedOrigins__0 to the real site
+// leaves index 1 exactly where it was, and the API goes on accepting
+// credentialed requests from https://localhost:5173.
+//
+// The defaults stay in appsettings.json rather than moving to
+// appsettings.Development.json for the same reason Storage:PublicBaseUrl
+// does: that file is gitignored, so a fresh clone and CI would both come
+// up unable to talk to their own frontend.
+//
+// So the leftover is made loud instead of silent. An operator who
+// overrides only index 0 gets a startup failure naming the index they
+// missed, rather than a working deployment with a hole in it.
+if (!builder.Environment.IsDevelopment())
+{
+    var loopback = allowedOrigins.FirstOrDefault(origin =>
+        Uri.TryCreate(origin, UriKind.Absolute, out var parsed) && parsed.IsLoopback);
+
+    if (loopback is not null)
+    {
+        var index = Array.IndexOf(allowedOrigins, loopback);
+
+        throw new InvalidOperationException(
+            $"Cors:AllowedOrigins[{index}] is still the development default (\"{loopback}\"). " +
+            "An environment variable overrides one element of an array, it does not replace " +
+            "the array, so overriding only index 0 leaves the rest of the development origins " +
+            $"in place. Set Cors__AllowedOrigins__{index} as well — every index that " +
+            "appsettings.json defines has to be given a real value.");
+    }
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(CorsPolicyName, policy =>

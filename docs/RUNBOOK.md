@@ -465,6 +465,18 @@ La contraseña del admin es distinta, y aquí es fácil equivocarse: **`AdminSee
 tiene ningún efecto en producción.** El sembrador solo corre en Development, así que borrar la
 fila y reiniciar **no** vuelve a crear el admin — deja el panel inaccesible.
 
+**Antes de dar por perdida una contraseña, mira si la cuenta está bloqueada.** Tras 10 fallos
+seguidos el acceso se cierra 15 minutos, y en ese estado **la contraseña correcta tampoco entra**.
+La pantalla lo dice y da los minutos que faltan; si no la has visto, en los logs está la línea:
+
+```bash
+flyctl logs | grep "locked until"
+```
+
+Se espera y se acabó. Los dos números se ajustan con `Auth__Login__MaxFailedAttempts` y
+`Auth__Login__LockoutMinutes` si hiciera falta, pero el valor por defecto está elegido para que un
+dueño tecleando mal en el móvil a las 5am no se quede fuera de su propia tienda.
+
 Para una contraseña nueva, se rota desde el propio panel. **Si nadie puede entrar**, el mismo
 comando de § Crear el primer administrador tiene un segundo verbo:
 

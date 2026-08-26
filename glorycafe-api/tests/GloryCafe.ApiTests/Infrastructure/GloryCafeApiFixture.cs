@@ -127,6 +127,12 @@ public sealed class GloryCafeApiFixture : IAsyncLifetime
         // for a fresh clone. A non-loopback value keeps the suite on the
         // same path a deployment takes.
         ["Storage__PublicBaseUrl"] = "https://images.apitests.local/uploads",
+        // Same shape of guard, and BOTH indices are set on purpose: the
+        // startup check exists precisely because overriding only index 0
+        // leaves index 1 holding a development origin. A fixture that set
+        // one would be exercising the bug rather than the fix. (S4 sibling)
+        ["Cors__AllowedOrigins__0"] = "https://apitests.local",
+        ["Cors__AllowedOrigins__1"] = "https://apitests.local",
         // TestServer exposes no HTTPS endpoint; without this the redirect
         // middleware would 307 every request away from the test client.
         ["ASPNETCORE_HTTPS_PORT"] = null,

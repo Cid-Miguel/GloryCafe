@@ -1,9 +1,9 @@
 # Glory Cafe — Estado actual
 
-Fecha: 2026-08-26
+Fecha: 2026-08-27
 Alcance: estado del proyecto tras la **Fase 2** y los sub-bloques hechos de la Fase 3 (purga
 documental, comando de administrador, tests de frontend, procedimiento de despliegue del
-frontend, seguimiento del pedido en vivo y pausa de pedidos).
+frontend, seguimiento del pedido en vivo, pausa de pedidos y endurecimiento del login).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -44,9 +44,10 @@ qué esa columna existe.
 .NET 10 LTS, SDK fijado en `global.json` (10.0.204). EF Core 10, Npgsql 10, PostgreSQL 18.
 Build limpio en Release con `-warnaserror`.
 
-7 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
+8 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
 
-La última añade `shop_settings`: una fila única, fijada a `Id = 1` por una restricción CHECK, con
+La última añade a `admin_users` el contador de fallos y la fecha de desbloqueo (S4). La anterior
+añade `shop_settings`: una fila única, fijada a `Id = 1` por una restricción CHECK, con
 el estado de **pausa de pedidos**. Vive en la base y no en configuración ni en memoria porque
 configuración exigiría un redespliegue para pulsar un botón de pánico, y memoria significaría que
 un redespliegue reanuda los pedidos en silencio. El validador de pedidos y `GET /api/shop/status`
@@ -66,7 +67,7 @@ paquete inicial.
 
 ## 4. Tests — **Funciona**
 
-**326 tests en verde**: 278 de backend (80 unitarios, 6 de integración, 192 a nivel HTTP) y
+**339 tests en verde**: 291 de backend (80 unitarios, 6 de integración, 205 a nivel HTTP) y
 48 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
@@ -81,13 +82,28 @@ moneda, qué palabra ve el cliente para cada estado de su pedido, y qué se le d
 cafetería no está tomando pedidos. El primer suite encontró un bug real: un producto renombrado
 conservaba el nombre viejo en el carrito porque `reconcile` calculaba el nuevo y lo descartaba.
 
-**Los tests de 3E y 3F se validaron rompiendo el código a propósito**, uno por uno: publicar a
+**Los tests de 3E, 3F y 3G se validaron rompiendo el código a propósito**, uno por uno: publicar a
 `Clients.All` en vez de al grupo, quitar el `try/catch` de la notificación, quitar el convertidor
 de enums de SignalR, quitar el tope de suscripciones, desactivar la compuerta de pausa, hacer que
 `isAcceptingOrders` ignore la pausa, dejar que reanudar conserve el motivo anterior, hacer que el
 banner recalcule el estado en vez de confiar en el servidor, devolver la clave de error vacía, y
-volver a buscar los errores por coincidencia exacta. Todos se pusieron rojos, y cada uno por su
-motivo — no por un timeout genérico.
+volver a buscar los errores por coincidencia exacta, dejar entrar a una cuenta bloqueada, no
+reiniciar el contador tras un acceso correcto, y quitar la guarda de CORS. Todos se pusieron
+rojos, y cada uno por su motivo — no por un timeout genérico.
+
+**Y un defecto que ninguna mutación podía encontrar, porque el test que faltaba no existía.** La
+revisión de 3G vio que un bloqueo expirado no reiniciaba el contador: se dejaba en diez, así que
+el primer error tras esperar los quince minutos subía a once y volvía a bloquear al instante — un
+dueño que espera, se equivoca una vez y queda fuera otra vez, indefinidamente. Los tests cubrían
+"expiró + contraseña correcta" y no "expiró + contraseña incorrecta". La mutación es una
+herramienta para comprobar que un test sirve; no inventa el test que nadie escribió.
+
+**Una de esas mutaciones pasó en verde, y ahí estuvo su valor.** El primer test del hash señuelo
+contaba llamadas a `Verify`; sustituir el señuelo por `""` **también** es una llamada, y BCrypt la
+rechaza al instante, restaurando entero el oráculo de tiempo que el señuelo existe para cerrar. El
+test afirma ahora la propiedad real —que el valor verificado es un hash BCrypt al mismo coste que
+uno almacenado— y con eso sí se pone rojo. Es la segunda lección del `AI-TEAM-WORKFLOW` cobrándose
+una pieza escrita el mismo día.
 
 **Los mensajes de validación por campo nunca se habían mostrado**, y se descubrió verificando un
 hallazgo de revisión sobre otra cosa. El servidor nombra los errores como sus propiedades de C#
@@ -155,6 +171,7 @@ código ni pasando tests, se cierra ejecutando el artefacto.**
 | I8 | 2D | Serilog en JSON, Sentry, identificador de traza en cada respuesta. |
 | I1 | 1C y 2E | `/health` con comprobación de base de datos y zona horaria, y CI en cada push. |
 | I10 | 2F | `strict` + `noUncheckedIndexedAccess`, y el panel de administración diferido. |
+| S4 | 3G | Bloqueo de cuenta tras 10 fallos seguidos (15 min), y hash señuelo para que un correo inexistente cueste el mismo BCrypt que uno real. El bloqueo responde **423**, no 429: el limitador de tasa ya usa 429 y se despeja en un minuto. |
 | C9 | 3E | Hub anónimo `/hubs/order-status`, separado del de admin. La autorización es el token del pedido, igual que en `GET /api/orders/{token}`; el grupo se nombra por el **hash** del token, no por el token. La notificación sale después del commit y en best-effort. Cuatro tests validados por mutación. |
 
 **Además, dos credenciales que la auditoría original no vio** (encontradas en 2D): el token
@@ -168,13 +185,11 @@ Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el lo
 | ID | Estado |
 |---|---|
 | S2 | JWT en `localStorage` vía `persist`, sin refresh ni revocación. Fase 3. |
-| S4 | Sin bloqueo por intentos fallidos ni hash señuelo en el login. Fase 3. |
 | C2 | Sin token de concurrencia. El toggle de disponibilidad sigue pisando ediciones concurrentes. Fase 3. |
 | C5 | Sin paginación en ningún endpoint. Fase 3. |
 | C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
 | C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
 | — | Las filas de `idempotency_keys` no se podan nunca. A ~1 por pedido, años de margen. |
-| — | **Los orígenes CORS de desarrollo sobreviven a producción.** Una variable de entorno sobrescribe el elemento del array en su índice, no reemplaza el array, y `appsettings.json` trae dos orígenes `localhost:5173`. Fijar solo `Cors__AllowedOrigins__0` deja vivo el `__1` — verificado. El `RUNBOOK` ya manda pisar los dos índices; el arreglo de fondo es mover esos dos valores a `appsettings.Development.json`, que es donde no pueden filtrarse. |
 | — | El SDK compila en bandas distintas: el job `backend` usa el 10.0.204 de `global.json`, y el `container` el 10.0.302 que trae la imagen `sdk:10.0` (`rollForward: latestFeature` lo permite). Apretar el pin rompería a quien no tenga esa versión; decisión deliberada pendiente. |
 | I12 | Sin SEO ni Open Graph ni JSON-LD. Fase 3, y **depende del dominio**. |
 
@@ -279,7 +294,7 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (326: 278 backend + 48 frontend) |
+| 4 | Tests | Funciona (339: 291 backend + 48 frontend) |
 | 5 | CI | Funciona |
 | 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
@@ -311,9 +326,9 @@ realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el front
 crear el primer administrador (`create-admin`, ver `RUNBOOK.md`), los tests de frontend y el
 **seguimiento del pedido en vivo** (C9, sección 7).
 
-Queda: los hallazgos P1 de la sección 8 — bloqueo por intentos fallidos, token de concurrencia,
-paginación — y la línea de "hoy: N pedidos / $X" en el tablero, que es media hora y el dueño sí
-la va a mirar.
+Queda: los hallazgos P1 que siguen en la sección 8 — token de concurrencia (C2) y paginación
+(C5) — y la línea de "hoy: N pedidos / $X" en el tablero, que es media hora y el dueño sí la va
+a mirar.
 
 **Con dominio** — Resend, las imágenes fuera de `r2.dev`, el `AllowedHosts` real y el SEO de la
 Fase 3: hoy el enlace en Instagram, que es el canal real del negocio, renderiza una tarjeta vacía.

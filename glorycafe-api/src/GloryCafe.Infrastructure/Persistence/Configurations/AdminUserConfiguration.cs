@@ -30,6 +30,10 @@ public class AdminUserConfiguration : IEntityTypeConfiguration<AdminUser>
             .IsRequired()
             .HasDefaultValue(true);
 
+        builder.Property(u => u.FailedLoginAttempts)
+            .IsRequired()
+            .HasDefaultValue(0);
+
         builder.Property(u => u.CreatedAt)
             .HasDefaultValueSql("CURRENT_TIMESTAMP");
     }

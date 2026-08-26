@@ -78,6 +78,17 @@ public class GlobalExceptionHandler : IExceptionHandler
                     Detail = ex.Message
                 });
 
+            // 423, not 429. The rate limiter already owns 429, and the two
+            // mean different things to whoever is reading the screen: 429
+            // clears in a minute, this one does not. A client that
+            // collapsed them would tell a locked-out owner to wait a
+            // minute, fifteen times. (GC-007 · S4)
+            case AccountLockedException:
+                return (StatusCodes.Status423Locked, "Account locked", new ProblemDetails
+                {
+                    Detail = ex.Message
+                });
+
             case ConflictException:
                 return (StatusCodes.Status409Conflict, "Conflict", new ProblemDetails
                 {

@@ -1,5 +1,6 @@
 using Amazon.Runtime;
 using Amazon.S3;
+using GloryCafe.Application.Common.Auth;
 using GloryCafe.Application.Common.Email;
 using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.Application.Common.Shop;
@@ -40,6 +41,7 @@ public static class DependencyInjection
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.Configure<AdminSeedSettings>(configuration.GetSection(AdminSeedSettings.SectionName));
         services.Configure<OpeningHoursSettings>(configuration.GetSection(OpeningHoursSettings.SectionName));
+        services.Configure<LoginSecuritySettings>(configuration.GetSection(LoginSecuritySettings.SectionName));
 
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();

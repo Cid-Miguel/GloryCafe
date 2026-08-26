@@ -34,6 +34,17 @@ export default function AdminLogin() {
       if (err instanceof AxiosError) {
         if (err.response?.status === 401) {
           setError("Wrong email or password.");
+        } else if (err.response?.status === 423) {
+          // The account is locked after too many failures. The server's
+          // own message carries how long is left, and a generic string
+          // here would tell someone with the RIGHT password that it was
+          // wrong — which is how a password that works gets reset.
+          const detail = (err.response.data as { detail?: string } | undefined)
+            ?.detail;
+          setError(
+            detail ??
+              "Too many failed attempts. This account is locked for a few minutes.",
+          );
         } else if (err.response?.status === 429) {
           setError("Too many attempts. Wait a minute and try again.");
         } else {

@@ -237,4 +237,52 @@ public class StartupConfigurationGuardTests
         Assert.NotNull(exception);
         Assert.Contains("Jwt:SigningKey", exception.ToString());
     }
+
+    /// <summary>
+    /// The trap this guard exists for: an environment variable overrides
+    /// ONE ELEMENT of a configuration array, it does not replace the
+    /// array. appsettings.json ships two localhost origins for the dev
+    /// server, so an operator who sets Cors__AllowedOrigins__0 to the real
+    /// site leaves index 1 untouched — and the API keeps accepting
+    /// credentialed requests from https://localhost:5173.
+    ///
+    /// The fixture sets both indices, so overriding one back to a
+    /// development origin is exactly the mistake being reproduced.
+    /// </summary>
+    [Theory]
+    [InlineData("Cors__AllowedOrigins__0")]
+    [InlineData("Cors__AllowedOrigins__1")]
+    public void Refuses_to_start_when_a_development_origin_survives(string variable)
+    {
+        var exception = StartupFailureWith(variable, "https://localhost:5173");
+
+        Assert.NotNull(exception);
+        Assert.Contains("Cors:AllowedOrigins", exception.ToString());
+        // The message has to name the index, or the operator is left
+        // hunting through an array for the one they missed.
+        Assert.Contains(variable[^1], exception.ToString());
+    }
+
+    /// <summary>
+    /// 127.0.0.1 is the same mistake wearing different clothes, and a
+    /// guard that only matched the literal string "localhost" would let
+    /// it through.
+    /// </summary>
+    [Fact]
+    public void Catches_a_loopback_origin_that_does_not_say_localhost()
+    {
+        var exception = StartupFailureWith("Cors__AllowedOrigins__0", "http://127.0.0.1:5173");
+
+        Assert.NotNull(exception);
+        Assert.Contains("development default", exception.ToString());
+    }
+
+    /// <summary>
+    /// And the guard must not fire on a real origin, or nothing deploys.
+    /// </summary>
+    [Fact]
+    public void Starts_when_every_origin_is_a_real_one()
+    {
+        Assert.Null(StartupFailureWith("Cors__AllowedOrigins__0", "https://glorycafe.pages.dev"));
+    }
 }
