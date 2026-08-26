@@ -20,15 +20,32 @@ public class CreateOrderCommandValidator : AbstractValidator<CreateOrderCommand>
 
     private readonly IClock _clock;
     private readonly OpeningHoursSettings _hours;
+    private readonly IShopAvailability _availability;
 
     // The clock is injected rather than read statically so the pickup
     // rules are testable and agree with the handler, which has always
     // used IClock. Previously these checks called DateTime.UtcNow
     // directly. (GC-007 · C6)
-    public CreateOrderCommandValidator(IClock clock, IOptions<OpeningHoursSettings> hours)
+    public CreateOrderCommandValidator(
+        IClock clock,
+        IOptions<OpeningHoursSettings> hours,
+        IShopAvailability availability)
     {
         _clock = clock;
         _hours = hours.Value;
+        _availability = availability;
+
+        // First rule in the file, and deliberately: when the barista has
+        // stopped taking orders, nothing else about the request matters,
+        // and naming trading hours or a pickup window would send the
+        // customer to fix something that was never the problem.
+        //
+        // It lives here, beside the opening-hours check, because those two
+        // are the same kind of rule — "can this order be placed at all" —
+        // and splitting them across a validator and a handler is how the
+        // two end up disagreeing. (GC-007 · C9 sibling)
+        RuleFor(x => x)
+            .CustomAsync(ValidateOrdersAreOpenAsync);
 
         RuleFor(x => x.CustomerFirstName)
             .NotEmpty().WithMessage("First name is required.")
@@ -100,6 +117,30 @@ public class CreateOrderCommandValidator : AbstractValidator<CreateOrderCommand>
         => items is null || items
             .GroupBy(i => i.ProductId)
             .All(group => group.Sum(i => (long)i.Quantity) <= MaxQuantityPerProduct);
+
+    /// <summary>
+    /// The default message matters more than it looks. The reason is
+    /// optional — a barista pausing at 7:40 on a Saturday is not going to
+    /// type one — so the customer must still be told something true and
+    /// useful when the field is empty.
+    /// </summary>
+    public const string PausedMessage =
+        "The cafe has paused online orders for the moment. Please try again shortly.";
+
+    private async Task ValidateOrdersAreOpenAsync(
+        CreateOrderCommand command,
+        ValidationContext<CreateOrderCommand> context,
+        CancellationToken cancellationToken)
+    {
+        var pause = await _availability.GetAsync(cancellationToken);
+
+        if (!pause.IsPaused)
+            return;
+
+        context.AddFailure(string.IsNullOrWhiteSpace(pause.Reason)
+            ? PausedMessage
+            : pause.Reason);
+    }
 
     private bool BeAtLeastMinimumMinutesAhead(DateTime pickup)
         => pickup.ToUniversalTime() >= _clock.UtcNow.AddMinutes(MinimumPickupMinutes);

@@ -4,6 +4,7 @@ using GloryCafe.Application.Common.Interfaces;
 using GloryCafe.IntegrationTests.Fakes;
 using GloryCafe.Infrastructure.Common;
 using GloryCafe.Infrastructure.Persistence;
+using GloryCafe.Infrastructure.Shop;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,6 +93,9 @@ public abstract class IntegrationTestBase : IAsyncLifetime
         services.AddScoped<IOrderNumberAllocator, PostgresOrderNumberAllocator>();
         services.AddSingleton<IPublicTokenGenerator, PublicTokenGenerator>();
         services.AddScoped<OrderConfirmationEmailBuilder>();
+        // The real one, not a fake: the pause lives in a table, so this is
+        // one of the pieces the database owns.
+        services.AddScoped<IShopAvailability, ShopAvailability>();
 
         // Fakes for the pieces that would otherwise leave the process.
         services.AddSingleton<IClock>(Clock);

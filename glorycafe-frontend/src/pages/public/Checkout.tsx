@@ -5,7 +5,9 @@ import { AxiosError } from "axios";
 import { createOrder } from "../../api/orders";
 import CartChangesNotice from "../../components/CartChangesNotice";
 import { useCartReconciliation } from "../../hooks/useCartReconciliation";
+import { useShopStatus } from "../../hooks/useShopStatus";
 import { formatMoney } from "../../lib/money";
+import { FORM_LEVEL_KEY, errorsFor, firstErrorFor } from "../../lib/validationErrors";
 import { selectSubtotal, useCartStore } from "../../store/cartStore";
 import { BTN_PRIMARY_LG, BTN_PRIMARY_MD } from "../../styles/buttons";
 import type {
@@ -61,6 +63,12 @@ export default function Checkout() {
     verificationFailed,
     retryVerification,
   } = useCartReconciliation();
+
+  // Courtesy, not enforcement: the server refuses a paused order whatever
+  // this says. Stopping here saves the customer filling in a form for an
+  // order that was never going to be taken. The banner in Layout has
+  // already told them why.
+  const { isAcceptingOrders } = useShopStatus();
 
   // One key per submission attempt, held across retries of that same
   // attempt. If the response is lost on the way back, retrying replays
@@ -126,7 +134,7 @@ export default function Checkout() {
     // submitted by pressing Enter in a field. C14's whole promise is
     // that the total on screen is the total the server charges, and
     // unverified prices cannot make that promise.
-    if (!isVerified) return;
+    if (!isVerified || !isAcceptingOrders) return;
 
     setErrors({});
     const request: CreateOrderRequest = {
@@ -198,8 +206,10 @@ export default function Checkout() {
         <p className="text-xs text-coffee-soft">
           At least one contact (phone or email) is required.
         </p>
-        {errors.Contact && (
-          <p className="text-sm text-terracotta-dark">{errors.Contact[0]}</p>
+        {firstErrorFor(errors, "contact") && (
+          <p className="text-sm text-terracotta-dark">
+            {firstErrorFor(errors, "contact")}
+          </p>
         )}
 
         <Field
@@ -227,11 +237,15 @@ export default function Checkout() {
           </p>
         </div>
 
-        {errors._ && (
-          <p className="text-sm text-terracotta-dark">{errors._[0]}</p>
+        {firstErrorFor(errors, FORM_LEVEL_KEY) && (
+          <p className="text-sm text-terracotta-dark">
+            {firstErrorFor(errors, FORM_LEVEL_KEY)}
+          </p>
         )}
-        {errors.Items && (
-          <p className="text-sm text-terracotta-dark">{errors.Items[0]}</p>
+        {firstErrorFor(errors, "items") && (
+          <p className="text-sm text-terracotta-dark">
+            {firstErrorFor(errors, "items")}
+          </p>
         )}
 
         {verificationFailed && (
@@ -255,16 +269,18 @@ export default function Checkout() {
 
         <button
           type="submit"
-          disabled={mutation.isPending || !isVerified}
+          disabled={mutation.isPending || !isVerified || !isAcceptingOrders}
           className={`w-full ${BTN_PRIMARY_LG}`}
         >
           {mutation.isPending
             ? "Placing order…"
-            : isVerifying
-              ? "Checking prices…"
-              : verificationFailed
-                ? "Prices unavailable"
-                : "Place order"}
+            : !isAcceptingOrders
+              ? "Not taking orders right now"
+              : isVerifying
+                ? "Checking prices…"
+                : verificationFailed
+                  ? "Prices unavailable"
+                  : "Place order"}
         </button>
       </form>
     </section>
@@ -294,7 +310,7 @@ function Field({
   max?: string;
   errors: Record<string, string[]>;
 }) {
-  const fieldErrors = errors[name];
+  const fieldErrors = errorsFor(errors, name);
   return (
     <div>
       <label

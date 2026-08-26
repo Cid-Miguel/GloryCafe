@@ -11,6 +11,7 @@ public interface IApplicationDbContext
     DbSet<Order> Orders { get; }
     DbSet<OrderItem> OrderItems { get; }
     DbSet<AdminUser> AdminUsers { get; }
+    DbSet<ShopSettings> ShopSettings { get; }
 
     DatabaseFacade Database { get; }
 

@@ -9,17 +9,26 @@ public class GetShopStatusQueryHandler : IRequestHandler<GetShopStatusQuery, Sho
 {
     private readonly IClock _clock;
     private readonly OpeningHoursSettings _hours;
+    private readonly IShopAvailability _availability;
 
-    public GetShopStatusQueryHandler(IClock clock, IOptions<OpeningHoursSettings> hours)
+    public GetShopStatusQueryHandler(
+        IClock clock,
+        IOptions<OpeningHoursSettings> hours,
+        IShopAvailability availability)
     {
         _clock = clock;
         _hours = hours.Value;
+        _availability = availability;
     }
 
-    public Task<ShopStatusDto> Handle(
+    public async Task<ShopStatusDto> Handle(
         GetShopStatusQuery request,
         CancellationToken cancellationToken)
     {
+        // Read from the same source the order validator gates on, so the
+        // page can never say "open" about a request the server will refuse.
+        var pause = await _availability.GetAsync(cancellationToken);
+
         var now = _clock.ToBusinessTime(_clock.UtcNow);
         var today = DateOnly.FromDateTime(now);
         var time = TimeOnly.FromDateTime(now);
@@ -28,16 +37,14 @@ public class GetShopStatusQueryHandler : IRequestHandler<GetShopStatusQuery, Sho
         // through in that case — so the banner must not claim the cafe is
         // shut. Reporting open keeps the two in agreement.
         if (_hours.Days.Count == 0)
-            return Task.FromResult(new ShopStatusDto(true, now, null, null, null, null));
+            return Build(true, now, null, null, null, null, pause);
 
         if (_hours.IsClosedOn(today))
-            return Task.FromResult(new ShopStatusDto(
-                false, now, null, null, null, "Closed today."));
+            return Build(false, now, null, null, null, "Closed today.", pause);
 
         var day = _hours.For(now.DayOfWeek);
         if (day is null)
-            return Task.FromResult(new ShopStatusDto(
-                false, now, null, null, null, $"Closed on {now.DayOfWeek}s."));
+            return Build(false, now, null, null, null, $"Closed on {now.DayOfWeek}s.", pause);
 
         var opens = day.OpensAt;
         var closes = day.ClosesAt;
@@ -51,12 +58,36 @@ public class GetShopStatusQueryHandler : IRequestHandler<GetShopStatusQuery, Sho
                     ? $"Last orders were at {lastOrder:HH\\:mm}."
                     : null;
 
-        return Task.FromResult(new ShopStatusDto(
-            IsOpenNow: reason is null,
-            BusinessTimeNow: now,
-            OpensAt: opens.ToString("HH\\:mm"),
-            ClosesAt: closes.ToString("HH\\:mm"),
-            LastOrderAt: lastOrder.ToString("HH\\:mm"),
-            ClosedReason: reason));
+        return Build(
+            isOpenNow: reason is null,
+            now,
+            opens.ToString("HH\\:mm"),
+            closes.ToString("HH\\:mm"),
+            lastOrder.ToString("HH\\:mm"),
+            reason,
+            pause);
     }
+
+    /// <summary>
+    /// One place where the two independent reasons are combined, so
+    /// IsAcceptingOrders cannot disagree with its own parts.
+    /// </summary>
+    private static ShopStatusDto Build(
+        bool isOpenNow,
+        DateTime now,
+        string? opensAt,
+        string? closesAt,
+        string? lastOrderAt,
+        string? closedReason,
+        OrderPauseState pause) =>
+        new(
+            IsOpenNow: isOpenNow,
+            BusinessTimeNow: now,
+            OpensAt: opensAt,
+            ClosesAt: closesAt,
+            LastOrderAt: lastOrderAt,
+            ClosedReason: closedReason,
+            OrdersPaused: pause.IsPaused,
+            PauseReason: pause.Reason,
+            IsAcceptingOrders: isOpenNow && !pause.IsPaused);
 }

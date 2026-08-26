@@ -299,6 +299,36 @@ namespace GloryCafe.Infrastructure.Persistence.Migrations
                     b.ToTable("products", (string)null);
                 });
 
+            modelBuilder.Entity("GloryCafe.Domain.Entities.ShopSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("OrdersPaused")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PausedReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("shop_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_shop_settings_singleton", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("GloryCafe.Domain.Entities.OrderItem", b =>
                 {
                     b.HasOne("GloryCafe.Domain.Entities.Order", "Order")

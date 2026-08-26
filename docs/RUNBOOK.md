@@ -165,6 +165,22 @@ driver de PostgreSQL busca Kerberos y la imagen no lo trae. Va a **stderr**, as�
 Códigos de salida, para automatizar sin adivinar: **0** creado, **1** ya existe o no existe,
 **2** uso incorrecto.
 
+**En local hay que darle la cadena de conexión a mano, y no es obvio.** El comando es lo primero
+que hace `Program.cs`, **antes** de que se construya la configuración — por eso puede tocar la
+base sin arrancar la aplicación entera. La consecuencia es que **no ve los User Secrets**: solo
+lee la variable de entorno. En Fly está puesta por `flyctl secrets` y no se nota; ensayando esto en una
+máquina de desarrollo, falla con "ConnectionStrings__DefaultConnection is not set" y el motivo no
+se parece a su causa.
+
+```powershell
+$cs = (dotnet user-secrets list | Select-String '^ConnectionStrings:DefaultConnection = ').Line -replace '^ConnectionStrings:DefaultConnection = ',''
+$env:ConnectionStrings__DefaultConnection = $cs
+dotnet run reset-admin-password admin@glorycafe.local
+```
+
+Sacar el valor así evita que la cadena quede en el historial del shell. **[verificado en local]**
+— el 2026-08-26, estrellándose primero contra ese mismo error.
+
 **Último recurso, si `flyctl machine run` no funciona.** Ese mecanismo no se ha probado contra
 Fly real —solo contra la imagen en local— así que conviene tener una salida. Con `psql` directo:
 
@@ -458,3 +474,6 @@ flyctl machine run . --command "dotnet GloryCafe.API.dll reset-admin-password ow
 
 Emite una contraseña temporal nueva y vuelve a exigir rotación en el siguiente login. Sale con
 **1** si esa dirección no existe, en vez de crear una cuenta silenciosamente.
+
+Corriéndolo en una máquina de desarrollo hace falta la variable de entorno de § Crear el primer
+administrador: este comando comparte el mecanismo, y por tanto la trampa.

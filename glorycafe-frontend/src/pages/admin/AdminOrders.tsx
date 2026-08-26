@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { getAdminOrders, updateOrderStatus } from "../../api/admin";
+import PauseOrdersControl from "../../components/admin/PauseOrdersControl";
 import type { AdminOrderSummary, OrderStatus } from "../../types/admin";
 
 const TABS: { label: string; value: OrderStatus | "all" }[] = [
@@ -50,6 +51,10 @@ export default function AdminOrders() {
           {ordersQuery.isFetching ? "Refreshing…" : "Refresh"}
         </button>
       </header>
+
+      {/* Above the tabs: on the morning it matters, this is the first
+          thing that must be reachable. */}
+      <PauseOrdersControl />
 
       <div className="mb-4 flex flex-wrap gap-2">
         {TABS.map((t) => (

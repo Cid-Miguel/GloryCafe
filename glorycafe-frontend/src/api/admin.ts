@@ -5,6 +5,8 @@ import type {
   CategoryInput,
   ChangePasswordRequest,
   LoginResponse,
+  OrderPause,
+  OrderPauseInput,
   OrderStatus,
   ProductInput,
 } from "../types/admin";
@@ -117,4 +119,16 @@ export async function updateCategory(
 
 export async function deleteCategory(id: number): Promise<void> {
   await apiClient.delete(`/api/admin/categories/${id}`);
+}
+
+/**
+ * Stops or resumes online ordering. The `reason` is public: it renders on
+ * the storefront banner for every visitor.
+ */
+export async function setOrderPause(input: OrderPauseInput): Promise<OrderPause> {
+  const { data } = await apiClient.put<OrderPause>(
+    "/api/admin/shop/order-pause",
+    input,
+  );
+  return data;
 }

@@ -66,3 +66,20 @@ export interface CategoryInput {
   name: string;
   displayOrder: number;
 }
+
+/**
+ * PUT /api/admin/shop/order-pause. Setting a state rather than calling a
+ * verb, so pressing the button twice in a rush is the same state and not
+ * an error.
+ */
+export interface OrderPauseInput {
+  paused: boolean;
+  /** Optional, capped at 200 by the server, and shown to customers. */
+  reason?: string;
+}
+
+export interface OrderPause {
+  ordersPaused: boolean;
+  pauseReason: string | null;
+  pausedAt: string | null;
+}

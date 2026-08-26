@@ -1,9 +1,9 @@
 # Glory Cafe — Estado actual
 
-Fecha: 2026-08-19
+Fecha: 2026-08-26
 Alcance: estado del proyecto tras la **Fase 2** y los sub-bloques hechos de la Fase 3 (purga
-documental, comando de administrador, primeros tests de frontend, procedimiento de despliegue
-del frontend).
+documental, comando de administrador, tests de frontend, procedimiento de despliegue del
+frontend, seguimiento del pedido en vivo y pausa de pedidos).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -44,14 +44,21 @@ qué esa columna existe.
 .NET 10 LTS, SDK fijado en `global.json` (10.0.204). EF Core 10, Npgsql 10, PostgreSQL 18.
 Build limpio en Release con `-warnaserror`.
 
-6 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
+7 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
+
+La última añade `shop_settings`: una fila única, fijada a `Id = 1` por una restricción CHECK, con
+el estado de **pausa de pedidos**. Vive en la base y no en configuración ni en memoria porque
+configuración exigiría un redespliegue para pulsar un botón de pánico, y memoria significaría que
+un redespliegue reanuda los pedidos en silencio. El validador de pedidos y `GET /api/shop/status`
+leen ambos de `IShopAvailability`, así que la página no puede decir "abierto" sobre un pedido que
+el servidor va a rechazar.
 
 ## 3. Frontend — **Funciona**
 
 React 19, TypeScript con `strict` **y** `noUncheckedIndexedAccess`, Vite 8, Tailwind v4.
 Lint, type check y build en verde. `npm audit`: **0 vulnerabilidades**.
 
-Carga inicial del cliente: **351 kB** (112 kB comprimido), frente a 436 kB antes de la Fase 2.
+Carga inicial del cliente: **353 kB** (112 kB comprimido), frente a 436 kB antes de la Fase 2.
 `@microsoft/signalr` sigue fuera de esa carga pese a que ahora lo usa también la página de
 confirmación: vive en un chunk propio que solo se descarga al llegar a esa página o al panel.
 Verificado sobre el bundle construido — los internos de la librería aparecen **cero veces** en el
@@ -59,25 +66,41 @@ paquete inicial.
 
 ## 4. Tests — **Funciona**
 
-**298 tests en verde**: 262 de backend (74 unitarios, 6 de integración, 182 a nivel HTTP) y
-36 de frontend.
+**326 tests en verde**: 278 de backend (80 unitarios, 6 de integración, 192 a nivel HTTP) y
+48 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
 `GloryCafeApiFixture` arranca el `Program.cs` real con el `AddInfrastructure` de producción
 contra PostgreSQL en Testcontainers — el cableado de DI, que era lo único sin ejercitar, ahora
 es lo que más se ejercita.
 
-Frontend: **36 tests** en vitest sobre jsdom, y la elección de qué cubrir no fue "lo fácil"
+Frontend: **48 tests** en vitest sobre jsdom, y la elección de qué cubrir no fue "lo fácil"
 sino dónde el dinero puede desalinearse — la caducidad del carrito y la reconciliación de precios
 (las dos mitades de C14), el gate de verificación que bloquea el checkout, el formateo de
-moneda, y qué palabra ve el cliente para cada estado de su pedido. El primer suite encontró un
-bug real: un producto renombrado conservaba el nombre viejo en el carrito porque `reconcile`
-calculaba el nuevo y lo descartaba.
+moneda, qué palabra ve el cliente para cada estado de su pedido, y qué se le dice cuando la
+cafetería no está tomando pedidos. El primer suite encontró un bug real: un producto renombrado
+conservaba el nombre viejo en el carrito porque `reconcile` calculaba el nuevo y lo descartaba.
 
-**Los cuatro tests de C9 se validaron rompiendo el código a propósito**, uno por uno: publicar a
+**Los tests de 3E y 3F se validaron rompiendo el código a propósito**, uno por uno: publicar a
 `Clients.All` en vez de al grupo, quitar el `try/catch` de la notificación, quitar el convertidor
-de enums de SignalR y quitar el tope de suscripciones. Los cuatro se pusieron rojos, y cada uno
-por su motivo — no por un timeout genérico.
+de enums de SignalR, quitar el tope de suscripciones, desactivar la compuerta de pausa, hacer que
+`isAcceptingOrders` ignore la pausa, dejar que reanudar conserve el motivo anterior, hacer que el
+banner recalcule el estado en vez de confiar en el servidor, devolver la clave de error vacía, y
+volver a buscar los errores por coincidencia exacta. Todos se pusieron rojos, y cada uno por su
+motivo — no por un timeout genérico.
+
+**Los mensajes de validación por campo nunca se habían mostrado**, y se descubrió verificando un
+hallazgo de revisión sobre otra cosa. El servidor nombra los errores como sus propiedades de C#
+(`CustomerFirstName`); el formulario buscaba por el nombre del JSON que envía
+(`customerFirstName`). No coincidían, así que un cliente con un teléfono mal escrito veía un
+formulario que se negaba a enviarse y no decía por qué. Cubierto ahora por
+`lib/validationErrors.ts` y sus tests, escritos contra la forma real capturada de un 400.
+
+**Nota para quien toque `CreateOrderCommandValidator`: ya es asíncrono.** La regla de pausa lee
+la base de datos, así que llamarlo con `Validate` en vez de `ValidateAsync` lanza
+`AsyncValidatorInvokedSynchronouslyException`. Producción nunca lo hizo —`ValidationBehavior`
+siempre usó `ValidateAsync`— pero 24 tests unitarios sí, y ejercitaban una ruta que la aplicación
+no toma. Ahora usan la misma que producción.
 
 Sin tests de componentes ni Playwright, a propósito: renderizar una página afirmaría sobre todo
 maquetación, y lo que puede costar dinero es la lógica.
@@ -184,9 +207,22 @@ viva es `docs/tasks/008-first-deployment.md`.
 
 - **El error boundary del frontend nunca ha renderizado.** Nada en la aplicación lanza a
   demanda, así que verlo exige romper algo a propósito.
-- **No hay tests de componentes ni de extremo a extremo.** Los 31 tests de frontend cubren
-  lógica —carrito, verificación de precios, formato de moneda—; nada renderiza una página ni
-  recorre el flujo completo de pedido en un navegador.
+- **No hay tests de componentes ni de extremo a extremo.** Los tests de frontend cubren
+  lógica —carrito, verificación de precios, formato de moneda, estados del pedido y de la
+  tienda—; nada renderiza una página ni recorre el flujo completo de pedido en un navegador.
+- **El tiempo real no se ha ejercitado contra un despliegue.** Los tests del hub usan long
+  polling contra el TestServer, que no habla WebSockets sin plumbing extra; en producción el
+  transporte será WebSocket a través del proxy de Fly. Misma categoría que la sección 9.
+
+**La pausa sí quedó verificada a mano el 2026-08-26**, y era la mitad que ningún test podía
+cubrir: se pausó desde el panel con un motivo, se comprobó que el checkout se bloqueaba, se
+**detuvo y rearrancó el proceso de la API**, y `GET /api/shop/status` seguía devolviendo
+`ordersPaused: true` con el motivo intacto. Eso es lo que demuestra que el estado vive en la
+tabla y no en memoria — es decir, que un redespliegue no reanuda los pedidos en silencio.
+
+De paso quedó confirmada la precedencia del banner: a las 23:40 de Brisbane, con la cafetería
+pausada **y** fuera de horario, el banner dijo "Closed for today." en vez del mensaje de pausa,
+que es lo decidido.
 
 Sentry **sí** quedó verificado de punta a punta el 2026-08-09: se detuvo PostgreSQL, se provocó
 un 500 real en `/api/orders/{token}`, y el evento llegó a Sentry con la URL como
@@ -243,13 +279,13 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (298: 262 backend + 36 frontend) |
+| 4 | Tests | Funciona (326: 278 backend + 48 frontend) |
 | 5 | CI | Funciona |
 | 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
 | 8 | Hallazgos P1 | Riesgo, ninguno bloquea el lanzamiento |
 | 9 | Compuertas de despliegue | Falla hasta desplegar |
-| 10 | Verificación | Sentry y R2 cerrados; el error boundary sigue sin renderizar nunca |
+| 10 | Verificación | Sentry, R2 y la pausa cerrados a mano; el error boundary sigue sin renderizar nunca |
 | 11 | Documentación | Funciona (4.500 líneas eliminadas; ARCHITECTURE y RUNBOOK escritos) |
 
 **Veredicto:** el diagnóstico de la auditoría original —"mejor construido de lo que está
@@ -275,9 +311,9 @@ realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el front
 crear el primer administrador (`create-admin`, ver `RUNBOOK.md`), los tests de frontend y el
 **seguimiento del pedido en vivo** (C9, sección 7).
 
-Queda: el botón de **pausar pedidos** para el barista, que es probablemente la función que decide
-si el dueño sigue usando el sistema en una mañana saturada; y los hallazgos P1 de la sección 8 —
-bloqueo por intentos fallidos, token de concurrencia, paginación.
+Queda: los hallazgos P1 de la sección 8 — bloqueo por intentos fallidos, token de concurrencia,
+paginación — y la línea de "hoy: N pedidos / $X" en el tablero, que es media hora y el dueño sí
+la va a mirar.
 
 **Con dominio** — Resend, las imágenes fuera de `r2.dev`, el `AllowedHosts` real y el SEO de la
 Fase 3: hoy el enlace en Instagram, que es el canal real del negocio, renderiza una tarjeta vacía.

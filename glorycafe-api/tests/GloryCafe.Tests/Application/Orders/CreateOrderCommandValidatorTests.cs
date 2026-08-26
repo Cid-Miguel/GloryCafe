@@ -25,8 +25,13 @@ public class CreateOrderCommandValidatorTests
         },
     };
 
-    private CreateOrderCommandValidator Validator(OpeningHoursSettings? hours = null) =>
-        new(_clock, Options.Create(hours ?? new OpeningHoursSettings()));
+    private CreateOrderCommandValidator Validator(
+        OpeningHoursSettings? hours = null,
+        FakeShopAvailability? availability = null) =>
+        new(
+            _clock,
+            Options.Create(hours ?? new OpeningHoursSettings()),
+            availability ?? FakeShopAvailability.Running());
 
     /// <summary>Builds a pickup at a given Brisbane wall-clock instant.</summary>
     private static CreateOrderCommand CommandForBrisbane(
@@ -52,36 +57,36 @@ public class CreateOrderCommandValidatorTests
     [Theory]
     [InlineData(1)]
     [InlineData(99)]
-    public void Validate_AcceptsQuantitiesWithinAllowedRange(int quantity)
+    public async Task Validate_AcceptsQuantitiesWithinAllowedRange(int quantity)
     {
         var command = Command(_clock.UtcNow.AddMinutes(30), quantity);
-        Assert.True(Validator().Validate(command).IsValid);
+        Assert.True((await Validator().ValidateAsync(command)).IsValid);
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(100)]
-    public void Validate_RejectsQuantitiesOutsideAllowedRange(int quantity)
+    public async Task Validate_RejectsQuantitiesOutsideAllowedRange(int quantity)
     {
         var command = Command(_clock.UtcNow.AddMinutes(30), quantity);
-        Assert.False(Validator().Validate(command).IsValid);
+        Assert.False((await Validator().ValidateAsync(command)).IsValid);
     }
 
     // ── Relative window (C6: uses IClock, not DateTime.UtcNow) ─────────
 
     [Fact]
-    public void Validate_RejectsPickupSoonerThanTheMinimum()
+    public async Task Validate_RejectsPickupSoonerThanTheMinimum()
     {
         var command = Command(_clock.UtcNow.AddMinutes(5));
-        Assert.False(Validator().Validate(command).IsValid);
+        Assert.False((await Validator().ValidateAsync(command)).IsValid);
     }
 
     [Fact]
-    public void Validate_RejectsPickupBeyondTheMaximumWindow()
+    public async Task Validate_RejectsPickupBeyondTheMaximumWindow()
     {
         var command = Command(_clock.UtcNow.AddHours(25));
-        Assert.False(Validator().Validate(command).IsValid);
+        Assert.False((await Validator().ValidateAsync(command)).IsValid);
     }
 
     /// <summary>
@@ -91,13 +96,13 @@ public class CreateOrderCommandValidatorTests
     /// point of C6.
     /// </summary>
     [Fact]
-    public void Validate_MeasuresTheWindowAgainstTheInjectedClock()
+    public async Task Validate_MeasuresTheWindowAgainstTheInjectedClock()
     {
         _clock.UtcNow = new DateTime(2030, 3, 14, 22, 0, 0, DateTimeKind.Utc);
 
         var command = Command(_clock.UtcNow.AddMinutes(30));
 
-        Assert.True(Validator().Validate(command).IsValid);
+        Assert.True((await Validator().ValidateAsync(command)).IsValid);
     }
 
     // ── Opening hours (C7) ────────────────────────────────────────────
@@ -109,15 +114,15 @@ public class CreateOrderCommandValidatorTests
     // pass for the wrong reason.
 
     [Fact]
-    public void Validate_AcceptsAPickupDuringTradingHours()
+    public async Task Validate_AcceptsAPickupDuringTradingHours()
     {
         // Thursday 10:00 Brisbane — an hour after the clock.
         var command = CommandForBrisbane(2026, 8, 6, 10, 0);
-        Assert.True(Validator(TradingHours()).Validate(command).IsValid);
+        Assert.True((await Validator(TradingHours()).ValidateAsync(command)).IsValid);
     }
 
     [Fact]
-    public void Validate_RejectsAPickupOnASundayWhenTheCafeIsClosed()
+    public async Task Validate_RejectsAPickupOnASundayWhenTheCafeIsClosed()
     {
         // Sunday 2026-08-09 09:00 Brisbane, well inside the 24h window
         // from the fake clock's Thursday 09:00.
@@ -125,21 +130,21 @@ public class CreateOrderCommandValidatorTests
 
         var command = CommandForBrisbane(2026, 8, 9, 9, 0);
 
-        var result = Validator(TradingHours()).Validate(command);
+        var result = await Validator(TradingHours()).ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("Sunday"));
     }
 
     [Fact]
-    public void Validate_RejectsAPickupBeforeOpening()
+    public async Task Validate_RejectsAPickupBeforeOpening()
     {
         // Friday 04:00 Brisbane — the cafe opens at 05:30.
         _clock.UtcNow = new DateTimeOffset(2026, 8, 6, 20, 0, 0, TimeSpan.FromHours(10)).UtcDateTime;
 
         var command = CommandForBrisbane(2026, 8, 7, 4, 0);
 
-        Assert.False(Validator(TradingHours()).Validate(command).IsValid);
+        Assert.False((await Validator(TradingHours()).ValidateAsync(command)).IsValid);
     }
 
     /// <summary>
@@ -147,22 +152,22 @@ public class CreateOrderCommandValidatorTests
     /// last-order buffer, so nobody would be there to hand it over.
     /// </summary>
     [Fact]
-    public void Validate_RejectsAPickupInsideTheLastOrderBuffer()
+    public async Task Validate_RejectsAPickupInsideTheLastOrderBuffer()
     {
         var command = CommandForBrisbane(2026, 8, 6, 13, 20);
-        Assert.False(Validator(TradingHours()).Validate(command).IsValid);
+        Assert.False((await Validator(TradingHours()).ValidateAsync(command)).IsValid);
     }
 
     [Fact]
-    public void Validate_AcceptsAPickupExactlyAtTheLastOrderTime()
+    public async Task Validate_AcceptsAPickupExactlyAtTheLastOrderTime()
     {
         // 13:15 = close (13:30) minus the buffer.
         var command = CommandForBrisbane(2026, 8, 6, 13, 15);
-        Assert.True(Validator(TradingHours()).Validate(command).IsValid);
+        Assert.True((await Validator(TradingHours()).ValidateAsync(command)).IsValid);
     }
 
     [Fact]
-    public void Validate_RejectsAPickupOnAConfiguredClosedDate()
+    public async Task Validate_RejectsAPickupOnAConfiguredClosedDate()
     {
         var hours = TradingHours();
         hours.ClosedDates.Add("2026-08-06");
@@ -171,7 +176,7 @@ public class CreateOrderCommandValidatorTests
         // it first and this would never exercise the closed-date branch.
         var command = CommandForBrisbane(2026, 8, 6, 10, 0);
 
-        var result = Validator(hours).Validate(command);
+        var result = await Validator(hours).ValidateAsync(command);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("closed on that date"));
@@ -182,14 +187,14 @@ public class CreateOrderCommandValidatorTests
     /// deployment that has not filled in its hours yet keeps working.
     /// </summary>
     [Fact]
-    public void Validate_IgnoresOpeningHoursWhenNoneAreConfigured()
+    public async Task Validate_IgnoresOpeningHoursWhenNoneAreConfigured()
     {
         // Friday 03:00 Brisbane: 18 hours ahead of the clock so the
         // relative window accepts it, and before the 05:30 open so the
         // configured-hours rule would reject it.
         var command = CommandForBrisbane(2026, 8, 7, 3, 0);
 
-        Assert.False(Validator(TradingHours()).Validate(command).IsValid);
-        Assert.True(Validator().Validate(command).IsValid);
+        Assert.False((await Validator(TradingHours()).ValidateAsync(command)).IsValid);
+        Assert.True((await Validator().ValidateAsync(command)).IsValid);
     }
 }

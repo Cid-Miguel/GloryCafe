@@ -45,7 +45,14 @@ export interface PublicOrderItem {
   quantity: number;
 }
 
-/** GET /api/shop/status — whether the cafe is trading right now. */
+/**
+ * GET /api/shop/status — whether the cafe is trading right now.
+ *
+ * Two independent reasons it may not be: the clock (`isOpenNow`) and the
+ * barista (`ordersPaused`). `isAcceptingOrders` combines them server-side
+ * so nothing here has to, and so this page can never disagree with the
+ * validator that will judge the order.
+ */
 export interface ShopStatus {
   isOpenNow: boolean;
   /** Brisbane wall-clock, so the UI never has to guess a timezone. */
@@ -54,6 +61,10 @@ export interface ShopStatus {
   closesAt: string | null;
   lastOrderAt: string | null;
   closedReason: string | null;
+  ordersPaused: boolean;
+  /** Public text the barista typed. Null when they were too busy to. */
+  pauseReason: string | null;
+  isAcceptingOrders: boolean;
 }
 
 export interface ApiValidationProblem {

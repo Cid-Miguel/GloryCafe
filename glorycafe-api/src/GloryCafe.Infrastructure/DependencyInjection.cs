@@ -8,6 +8,7 @@ using GloryCafe.Infrastructure.Common;
 using GloryCafe.Infrastructure.Email;
 using GloryCafe.Infrastructure.Persistence;
 using GloryCafe.Infrastructure.Persistence.Seeding;
+using GloryCafe.Infrastructure.Shop;
 using GloryCafe.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -46,6 +47,8 @@ public static class DependencyInjection
         services.AddSingleton<IPublicTokenGenerator, PublicTokenGenerator>();
 
         services.AddScoped<IOrderNumberAllocator, PostgresOrderNumberAllocator>();
+        // Scoped, not singleton: it holds the request's DbContext.
+        services.AddScoped<IShopAvailability, ShopAvailability>();
         services.AddScoped<DbInitializer>();
 
         AddEmailSender(services, configuration);
