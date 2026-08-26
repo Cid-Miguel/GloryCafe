@@ -69,6 +69,46 @@ public abstract class ApiTestBase
             new AuthenticationHeaderValue("Bearer", accessToken);
 
     /// <summary>
+    /// A client carrying a token that can actually reach admin endpoints.
+    ///
+    /// The seeded admin cannot: it starts with MustChangePassword, and the
+    /// S1 filter refuses every admin route but the rotation itself. So this
+    /// seeds a fresh admin already past that gate — a dedicated one per
+    /// call, so a test that changes state cannot disturb another.
+    /// </summary>
+    protected async Task<HttpClient> CreateAdminClientAsync(
+        HttpClient? client = null)
+    {
+        var email = $"admin-{Guid.NewGuid():N}@apitests.local";
+        const string password = "Full-Privilege-1";
+
+        var hasher = GetService<Application.Common.Interfaces.IPasswordHasher>();
+
+        await WriteAsync(db =>
+        {
+            db.AdminUsers.Add(new Domain.Entities.AdminUser
+            {
+                Email = email,
+                DisplayName = "Api Tests Admin",
+                PasswordHash = hasher.Hash(password),
+                MustChangePassword = false,
+                CreatedAt = DateTime.UtcNow,
+            });
+            return Task.CompletedTask;
+        });
+
+        client ??= CreateClient();
+
+        var session = await LoginAsync(client, email, password);
+        Assert.False(
+            session.MustChangePassword,
+            "This helper exists to hand back a full-privilege token.");
+
+        Authorize(client, session.AccessToken);
+        return client;
+    }
+
+    /// <summary>
     /// Asserts the status code and, on mismatch, includes the response
     /// body in the failure message — otherwise an unexpected 500 gives
     /// nothing to debug from the test output.

@@ -51,24 +51,33 @@ Build limpio en Release con `-warnaserror`.
 React 19, TypeScript con `strict` **y** `noUncheckedIndexedAccess`, Vite 8, Tailwind v4.
 Lint, type check y build en verde. `npm audit`: **0 vulnerabilidades**.
 
-Carga inicial del cliente: **349 kB** (111 kB comprimido), frente a 436 kB antes de la Fase 2.
-`@microsoft/signalr` y todo el panel de administración se cargan bajo demanda.
+Carga inicial del cliente: **351 kB** (112 kB comprimido), frente a 436 kB antes de la Fase 2.
+`@microsoft/signalr` sigue fuera de esa carga pese a que ahora lo usa también la página de
+confirmación: vive en un chunk propio que solo se descarga al llegar a esa página o al panel.
+Verificado sobre el bundle construido — los internos de la librería aparecen **cero veces** en el
+paquete inicial.
 
 ## 4. Tests — **Funciona**
 
-**280 tests en verde**: 249 de backend (74 unitarios, 6 de integración, 169 a nivel HTTP) y
-31 de frontend.
+**298 tests en verde**: 262 de backend (74 unitarios, 6 de integración, 182 a nivel HTTP) y
+36 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
 `GloryCafeApiFixture` arranca el `Program.cs` real con el `AddInfrastructure` de producción
 contra PostgreSQL en Testcontainers — el cableado de DI, que era lo único sin ejercitar, ahora
 es lo que más se ejercita.
 
-Frontend: **31 tests** en vitest sobre jsdom, y la elección de qué cubrir no fue "lo fácil"
+Frontend: **36 tests** en vitest sobre jsdom, y la elección de qué cubrir no fue "lo fácil"
 sino dónde el dinero puede desalinearse — la caducidad del carrito y la reconciliación de precios
-(las dos mitades de C14), el gate de verificación que bloquea el checkout, y el formateo de
-moneda. El primer suite encontró un bug real: un producto renombrado conservaba el nombre viejo
-en el carrito porque `reconcile` calculaba el nuevo y lo descartaba.
+(las dos mitades de C14), el gate de verificación que bloquea el checkout, el formateo de
+moneda, y qué palabra ve el cliente para cada estado de su pedido. El primer suite encontró un
+bug real: un producto renombrado conservaba el nombre viejo en el carrito porque `reconcile`
+calculaba el nuevo y lo descartaba.
+
+**Los cuatro tests de C9 se validaron rompiendo el código a propósito**, uno por uno: publicar a
+`Clients.All` en vez de al grupo, quitar el `try/catch` de la notificación, quitar el convertidor
+de enums de SignalR y quitar el tope de suscripciones. Los cuatro se pusieron rojos, y cada uno
+por su motivo — no por un timeout genérico.
 
 Sin tests de componentes ni Playwright, a propósito: renderizar una página afirmaría sobre todo
 maquetación, y lo que puede costar dinero es la lógica.
@@ -123,6 +132,7 @@ código ni pasando tests, se cierra ejecutando el artefacto.**
 | I8 | 2D | Serilog en JSON, Sentry, identificador de traza en cada respuesta. |
 | I1 | 1C y 2E | `/health` con comprobación de base de datos y zona horaria, y CI en cada push. |
 | I10 | 2F | `strict` + `noUncheckedIndexedAccess`, y el panel de administración diferido. |
+| C9 | 3E | Hub anónimo `/hubs/order-status`, separado del de admin. La autorización es el token del pedido, igual que en `GET /api/orders/{token}`; el grupo se nombra por el **hash** del token, no por el token. La notificación sale después del commit y en best-effort. Cuatro tests validados por mutación. |
 
 **Además, dos credenciales que la auditoría original no vio** (encontradas en 2D): el token
 público del pedido viaja en la ruta `/api/orders/{token}` y **es** la autorización de ese
@@ -138,7 +148,6 @@ Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el lo
 | S4 | Sin bloqueo por intentos fallidos ni hash señuelo en el login. Fase 3. |
 | C2 | Sin token de concurrencia. El toggle de disponibilidad sigue pisando ediciones concurrentes. Fase 3. |
 | C5 | Sin paginación en ningún endpoint. Fase 3. |
-| C9 | Solo existe el evento `orderCreated`; el cliente no se entera de que su pedido está listo. Fase 3. |
 | C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
 | C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
 | — | Las filas de `idempotency_keys` no se podan nunca. A ~1 por pedido, años de margen. |
@@ -234,7 +243,7 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (280: 249 backend + 31 frontend) |
+| 4 | Tests | Funciona (298: 262 backend + 36 frontend) |
 | 5 | CI | Funciona |
 | 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
@@ -263,12 +272,12 @@ limitaciones conocidas de operar así —sin emails, S3 abierto, imágenes por `
 realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el frontend".
 
 **Sin ninguno de los dos** — ya están hechas la purga documental (sección 11), el comando para
-crear el primer administrador (`create-admin`, ver `RUNBOOK.md`) y los primeros tests de frontend.
+crear el primer administrador (`create-admin`, ver `RUNBOOK.md`), los tests de frontend y el
+**seguimiento del pedido en vivo** (C9, sección 7).
 
-Queda: el **seguimiento del pedido en vivo** para el cliente, que hoy no se entera de que su
-pedido está listo (C9); el botón de **pausar pedidos** para el barista, que es probablemente la
-función que decide si el dueño sigue usando el sistema en una mañana saturada; y los hallazgos
-P1 de la sección 8 — bloqueo por intentos fallidos, token de concurrencia, paginación.
+Queda: el botón de **pausar pedidos** para el barista, que es probablemente la función que decide
+si el dueño sigue usando el sistema en una mañana saturada; y los hallazgos P1 de la sección 8 —
+bloqueo por intentos fallidos, token de concurrencia, paginación.
 
 **Con dominio** — Resend, las imágenes fuera de `r2.dev`, el `AllowedHosts` real y el SEO de la
 Fase 3: hoy el enlace en Instagram, que es el canal real del negocio, renderiza una tarjeta vacía.

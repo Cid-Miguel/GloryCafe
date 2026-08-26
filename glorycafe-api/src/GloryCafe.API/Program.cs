@@ -264,7 +264,13 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
-builder.Services.AddSignalR();
+// The JSON protocol SignalR uses is NOT the one AddControllers was just
+// configured with — they are separate option trees. Without this the REST
+// API reports a status as "Preparing" and the hub reports the same status
+// as 2, and the client needs two vocabularies for one enum.
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 
 builder.Services.AddApplication();
@@ -372,6 +378,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<OrdersHub>(OrdersHub.Path);
+// Anonymous by design: the customer's authorisation is the order token
+// they pass to Subscribe, not a bearer token. See OrderStatusHub.
+app.MapHub<OrderStatusHub>(OrderStatusHub.Path);
 
 // Anonymous and exempt from the global rate limiter: the platform polls
 // it every few seconds, and throttling it would take the instance out of

@@ -2,13 +2,20 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getOrderByToken } from "../../api/orders";
 import { formatMoney } from "../../lib/money";
+import { describeOrderStatus, STATUS_TRAIL } from "../../lib/orderStatus";
+import { useOrderStatusStream } from "../../hooks/useOrderStatusStream";
 import { BTN_PRIMARY_MD } from "../../styles/buttons";
+import type { StatusTone } from "../../lib/orderStatus";
 
 /**
  * The confirmation page. It fetches the order by the token in the URL
  * rather than reading router state, so a refresh, a bookmark or a link
  * shared to someone else still shows the order number — the one thing
  * the customer actually needs at the counter. (GC-007 · C10)
+ *
+ * It then keeps that page in step with the barista, because "order ahead
+ * and skip the queue" only works if you know when to walk over.
+ * (GC-007 · C9)
  */
 export default function OrderConfirm() {
   const { token } = useParams<{ token: string }>();
@@ -22,6 +29,9 @@ export default function OrderConfirm() {
     // attention to.
     retry: 3,
   });
+
+  // Only worth a socket once we know the order exists.
+  const stream = useOrderStatusStream(token, Boolean(data));
 
   if (isPending) {
     return (
@@ -48,6 +58,10 @@ export default function OrderConfirm() {
     );
   }
 
+  // The socket is authoritative once it has spoken: it is newer than the
+  // fetch, and its first word is the snapshot Subscribe returned.
+  const status = stream.status ?? data.status;
+  const presentation = describeOrderStatus(status);
   const pickup = new Date(data.estimatedPickupTime);
 
   return (
@@ -73,6 +87,14 @@ export default function OrderConfirm() {
           Show this at the counter when you collect your order.
         </p>
       </div>
+
+      <StatusPanel
+        label={presentation.label}
+        detail={presentation.detail}
+        tone={presentation.tone}
+        step={presentation.step}
+        isLive={stream.state === "live"}
+      />
 
       <div className="mt-4 rounded-2xl border border-cream-300 bg-parchment p-5 text-left shadow-sm">
         <ul className="space-y-1.5">
@@ -118,12 +140,87 @@ export default function OrderConfirm() {
       </div>
 
       <p className="mt-4 text-xs text-coffee-soft/70">
-        Bookmark this page — it stays available if you close the tab.
+        Keep this page open — it updates on its own when your order is ready.
       </p>
 
       <Link to="/shop" className={`mt-6 ${BTN_PRIMARY_MD}`}>
         Back to menu
       </Link>
     </section>
+  );
+}
+
+const TONE_STYLES: Record<StatusTone, { panel: string; dot: string }> = {
+  waiting: {
+    panel: "border-cream-300 bg-parchment",
+    dot: "bg-coffee-soft/40",
+  },
+  active: {
+    panel: "border-terracotta/30 bg-terracotta/10",
+    dot: "bg-terracotta",
+  },
+  ready: {
+    panel: "border-moss/40 bg-moss/10",
+    dot: "bg-moss",
+  },
+  done: {
+    panel: "border-cream-300 bg-parchment",
+    dot: "bg-moss/50",
+  },
+};
+
+function StatusPanel({
+  label,
+  detail,
+  tone,
+  step,
+  isLive,
+}: {
+  label: string;
+  detail: string;
+  tone: StatusTone;
+  step: number;
+  isLive: boolean;
+}) {
+  const styles = TONE_STYLES[tone];
+
+  return (
+    <div
+      className={`mt-4 rounded-2xl border p-5 text-left shadow-sm ${styles.panel}`}
+      // Announced rather than merely repainted: a customer who is not
+      // staring at the screen is exactly the customer this is for.
+      aria-live="polite"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-display text-lg text-espresso">{label}</p>
+        {isLive && (
+          <span className="flex items-center gap-1.5 text-[0.65rem] uppercase tracking-widest text-coffee-soft/70">
+            <span className="h-1.5 w-1.5 rounded-full bg-moss" />
+            Live
+          </span>
+        )}
+      </div>
+
+      <p className="mt-1 text-sm text-coffee-soft">{detail}</p>
+
+      <div className="mt-4 flex items-center gap-2">
+        {STATUS_TRAIL.map((name, index) => (
+          <div key={name} className="flex flex-1 flex-col gap-1.5">
+            <span
+              className={`h-1 rounded-full ${
+                index <= step ? styles.dot : "bg-cream-300"
+              }`}
+            />
+            <span
+              className={`text-[0.65rem] ${
+                index <= step ? "text-coffee" : "text-coffee-soft/50"
+              }`}
+            >
+              {name}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

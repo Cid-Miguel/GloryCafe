@@ -21,9 +21,14 @@ public class CreateOrderResilienceTests : ApiTestBase
     [Fact]
     public async Task Order_is_created_even_when_the_realtime_notification_throws()
     {
+        var notifications = new RecordingOrderNotificationService
+        {
+            ThrowOnSend = new InvalidOperationException("SignalR is down."),
+        };
+
         using var factory = Fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-                services.AddScoped<IOrderNotificationService, ThrowingNotificationService>()));
+                services.AddSingleton<IOrderNotificationService>(notifications)));
 
         using var client = factory.CreateClient();
 
@@ -54,14 +59,6 @@ public class CreateOrderResilienceTests : ApiTestBase
             db.Orders.AnyAsync(o => o.Id == created.OrderId));
 
         Assert.True(persisted, "The order must survive a failing notification.");
-    }
-
-    private sealed class ThrowingNotificationService : IOrderNotificationService
-    {
-        public Task NotifyOrderCreatedAsync(
-            OrderCreatedNotification notification,
-            CancellationToken cancellationToken = default)
-            => throw new InvalidOperationException("SignalR is down.");
     }
 
     private record CreatedOrder(int OrderId, int DailyOrderNumber, decimal TotalAmount);
