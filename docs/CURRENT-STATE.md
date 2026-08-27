@@ -4,7 +4,7 @@ Fecha: 2026-08-27
 Alcance: estado del proyecto tras la **Fase 2** y los sub-bloques hechos de la Fase 3 (purga
 documental, comando de administrador, tests de frontend, procedimiento de despliegue del
 frontend, seguimiento del pedido en vivo, pausa de pedidos, endurecimiento del login y
-concurrencia del catálogo).
+concurrencia del catálogo y la línea de totales del día).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -75,7 +75,7 @@ paquete inicial.
 
 ## 4. Tests — **Funciona**
 
-**351 tests en verde**: 303 de backend (80 unitarios, 6 de integración, 217 a nivel HTTP) y
+**357 tests en verde**: 309 de backend (80 unitarios, 6 de integración, 223 a nivel HTTP) y
 48 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
@@ -333,7 +333,7 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (351: 303 backend + 48 frontend) |
+| 4 | Tests | Funciona (357: 309 backend + 48 frontend) |
 | 5 | CI | Funciona |
 | 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
@@ -365,8 +365,11 @@ realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el front
 crear el primer administrador (`create-admin`, ver `RUNBOOK.md`), los tests de frontend y el
 **seguimiento del pedido en vivo** (C9, sección 7).
 
-Queda: la paginación (C5), la línea de "hoy: N pedidos / $X" en el tablero —media hora, y es lo
-que el dueño va a mirar de verdad— y S2, que es el más grande de los que quedan.
+Queda: la paginación (C5) y S2, que es el más grande de los que quedan.
+
+La línea de "hoy" ya está en el tablero: pedidos, total y cuántos faltan por entregar. Con pago en
+mostrador el total es **lo que se pidió**, no lo que se cobró, y "sin entregar" es la diferencia
+entre las dos cosas.
 
 **C4 quedó destrabado sin hacerse.** No podía filtrar productos no disponibles del endpoint
 público mientras el panel lo consumía; ahora el panel tiene su propia consulta y el filtro es un

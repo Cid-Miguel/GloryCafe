@@ -54,6 +54,20 @@ export interface AdminOrderDetail {
   items: AdminOrderItem[];
 }
 
+/**
+ * GET /api/admin/orders/today. The one line the owner reads.
+ *
+ * `total` is what was ORDERED today, not what was collected — the cafe
+ * takes payment at the counter — and `outstanding` is the gap.
+ */
+export interface TodaySummary {
+  /** The business date these numbers cover, in Brisbane. */
+  date: string;
+  orderCount: number;
+  total: number;
+  outstanding: number;
+}
+
 export interface ProductInput {
   name: string;
   description: string;

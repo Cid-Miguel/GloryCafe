@@ -12,6 +12,7 @@ import type {
   ProductImageResult,
   ProductInput,
   ProductUpdateInput,
+  TodaySummary,
 } from "../types/admin";
 
 export async function adminLogin(
@@ -47,6 +48,11 @@ export async function getAdminOrders(
     "/api/admin/orders",
     { params: status ? { status } : undefined },
   );
+  return data;
+}
+
+export async function getTodaySummary(): Promise<TodaySummary> {
+  const { data } = await apiClient.get<TodaySummary>("/api/admin/orders/today");
   return data;
 }
 

@@ -6,9 +6,18 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { AxiosError } from "axios";
-import { getAdminOrders, updateOrderStatus } from "../../api/admin";
+import {
+  getAdminOrders,
+  getTodaySummary,
+  updateOrderStatus,
+} from "../../api/admin";
+import { formatMoney } from "../../lib/money";
 import PauseOrdersControl from "../../components/admin/PauseOrdersControl";
-import type { AdminOrderSummary, OrderStatus } from "../../types/admin";
+import type {
+  AdminOrderSummary,
+  OrderStatus,
+  TodaySummary,
+} from "../../types/admin";
 
 const TABS: { label: string; value: OrderStatus | "all" }[] = [
   { label: "Pending", value: "Pending" },
@@ -26,10 +35,21 @@ const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
 
 export default function AdminOrders() {
   const [tab, setTab] = useState<OrderStatus | "all">("Pending");
+  const queryClient = useQueryClient();
 
   const ordersQuery = useQuery({
     queryKey: ["admin", "orders", tab],
     queryFn: () => getAdminOrders(tab === "all" ? undefined : tab),
+    refetchInterval: 15_000,
+  });
+
+  // Keyed under ["admin","orders"] on purpose: TanStack invalidates by
+  // prefix, so every existing invalidation after a status change — and the
+  // one the SignalR handler fires when an order arrives — already refreshes
+  // this without a line of new plumbing.
+  const summaryQuery = useQuery({
+    queryKey: ["admin", "orders", "summary"],
+    queryFn: getTodaySummary,
     refetchInterval: 15_000,
   });
 
@@ -42,15 +62,25 @@ export default function AdminOrders() {
             Tap an order to see items. Use the buttons to advance status.
           </p>
         </div>
+        {/* Invalidates the prefix rather than refetching one query: the
+            button says "Refresh" and there are two things on this screen.
+            Refetching only the list left the summary on whatever the 15s
+            poll last saw, which is the one moment someone presses this. */}
         <button
           type="button"
-          onClick={() => ordersQuery.refetch()}
-          disabled={ordersQuery.isFetching}
+          onClick={() =>
+            queryClient.invalidateQueries({ queryKey: ["admin", "orders"] })
+          }
+          disabled={ordersQuery.isFetching || summaryQuery.isFetching}
           className="rounded-full border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-white disabled:opacity-50"
         >
-          {ordersQuery.isFetching ? "Refreshing…" : "Refresh"}
+          {ordersQuery.isFetching || summaryQuery.isFetching
+            ? "Refreshing…"
+            : "Refresh"}
         </button>
       </header>
+
+      <TodayLine summary={summaryQuery.data} />
 
       {/* Above the tabs: on the morning it matters, this is the first
           thing that must be reachable. */}
@@ -182,4 +212,40 @@ function formatTime(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/**
+ * How the morning is going, in one line.
+ *
+ * Not a dashboard: DECISIONS.md D-005 puts charts on the never list, and
+ * what an owner wants at 11am is a number they can take in without
+ * stopping. Renders nothing until the first answer arrives, so the layout
+ * does not jump on load.
+ *
+ * "Outstanding" only appears when there is something outstanding — a
+ * permanent "0 to hand over" is noise that trains the eye to skip the
+ * whole line.
+ */
+function TodayLine({ summary }: { summary: TodaySummary | undefined }) {
+  if (!summary) return null;
+
+  return (
+    <p className="mb-4 text-sm text-stone-600">
+      <span className="font-semibold text-stone-900">Today</span>
+      <span className="mx-2 text-stone-300">·</span>
+      {summary.orderCount} {summary.orderCount === 1 ? "order" : "orders"}
+      <span className="mx-2 text-stone-300">·</span>
+      <span className="font-semibold text-stone-900">
+        {formatMoney(summary.total)}
+      </span>
+      {summary.outstanding > 0 && (
+        <>
+          <span className="mx-2 text-stone-300">·</span>
+          <span className="text-amber-700">
+            {summary.outstanding} to hand over
+          </span>
+        </>
+      )}
+    </p>
+  );
 }

@@ -1,6 +1,7 @@
 using GloryCafe.Application.Admin.Orders.Commands.UpdateOrderStatus;
 using GloryCafe.Application.Admin.Orders.Queries.GetAdminOrderById;
 using GloryCafe.Application.Admin.Orders.Queries.GetAdminOrders;
+using GloryCafe.Application.Admin.Orders.Queries.GetTodaySummary;
 using GloryCafe.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,6 +20,16 @@ public class OrdersAdminController : AdminControllerBase
         var orders = await Mediator.Send(new GetAdminOrdersQuery(status), cancellationToken);
         return Ok(orders);
     }
+
+    /// <summary>
+    /// How the morning is going, in one line. Route is a literal, so it
+    /// cannot collide with the {id:int} lookup below.
+    /// </summary>
+    [HttpGet("today")]
+    [ProducesResponseType(typeof(TodaySummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<TodaySummaryDto>> Today(CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new GetTodaySummaryQuery(), cancellationToken));
 
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(AdminOrderDetailDto), StatusCodes.Status200OK)]
