@@ -33,6 +33,16 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.CreatedAt)
             .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+        // xmin is a PostgreSQL system column that already exists on every
+        // table and that the database bumps on each UPDATE. Mapping it
+        // rather than adding a version column of our own means there is no
+        // schema change and nothing to keep in step by hand.
+        builder.Property(p => p.Version)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
         builder.HasIndex(p => p.CategoryId);
     }
 }

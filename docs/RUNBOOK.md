@@ -473,9 +473,22 @@ La pantalla lo dice y da los minutos que faltan; si no la has visto, en los logs
 flyctl logs | grep "locked until"
 ```
 
-Se espera y se acabó. Los dos números se ajustan con `Auth__Login__MaxFailedAttempts` y
-`Auth__Login__LockoutMinutes` si hiciera falta, pero el valor por defecto está elegido para que un
-dueño tecleando mal en el móvil a las 5am no se quede fuera de su propia tienda.
+**Hay dos frenos distintos y es fácil confundirlos** — medido contra la aplicación corriendo, no
+deducido:
+
+| Qué pasa | Respuesta | Qué significa |
+|---|---|---|
+| 6.º intento dentro del mismo minuto | **429** | El limitador de tasa, 5/min **por IP**. Se despeja solo en un minuto y **no toca el contador de la cuenta**: la petición no llega al handler. |
+| 10.º fallo acumulado en la cuenta | **423** | El bloqueo de cuenta, 15 minutos. La contraseña correcta tampoco entra. |
+
+**Desde una sola IP se ve el 429 mucho antes que el 423.** Alcanzar diez fallos exige más de dos
+minutos, porque el limitador corta a los cinco por minuto. Eso es deliberado: el limitador frena
+la ráfaga y el bloqueo frena la tanda lenta y distribuida, que es la que el limitador no ve.
+Consecuencia práctica: **un dueño tecleando mal a las 5am casi siempre encontrará el 429**, que se
+despeja solo — el bloqueo largo hay que buscarlo a propósito.
+
+Los dos números del bloqueo se ajustan con `Auth__Login__MaxFailedAttempts` y
+`Auth__Login__LockoutMinutes`; los del limitador, con `RateLimiting__LoginPerMinute`.
 
 Para una contraseña nueva, se rota desde el propio panel. **Si nadie puede entrar**, el mismo
 comando de § Crear el primer administrador tiene un segundo verbo:

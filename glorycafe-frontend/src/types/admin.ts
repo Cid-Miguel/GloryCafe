@@ -62,6 +62,43 @@ export interface ProductInput {
   isAvailable: boolean;
 }
 
+/**
+ * A save has to say which version it was built from, so the server can
+ * refuse one that would overwrite somebody else's work. (GC-007 · C2)
+ */
+export interface ProductUpdateInput extends ProductInput {
+  version: number;
+}
+
+/**
+ * What an image upload or removal answers with.
+ *
+ * The version comes back because the image lives on the product row, so
+ * changing it moves that row on. A form that did not adopt the new one
+ * would refuse its own next save. (GC-007 · C2)
+ */
+export interface ProductImageResult {
+  imageUrl: string | null;
+  version: number;
+}
+
+/**
+ * The catalogue as the panel sees it: the public shape plus the row
+ * version, which the storefront has no business receiving.
+ */
+export interface AdminProduct {
+  id: number;
+  name: string;
+  description: string;
+  price: number;
+  imageUrl: string | null;
+  isAvailable: boolean;
+  categoryId: number;
+  categoryName: string;
+  /** PostgreSQL's xmin. Opaque here — read it, send it back, never build one. */
+  version: number;
+}
+
 export interface CategoryInput {
   name: string;
   displayOrder: number;

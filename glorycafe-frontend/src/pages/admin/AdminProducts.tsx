@@ -6,15 +6,19 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getCategories, getProducts } from "../../api/catalog";
-import { deleteProduct, updateProduct } from "../../api/admin";
-import type { Product } from "../../types/catalog";
+import { getCategories } from "../../api/catalog";
+import {
+  deleteProduct,
+  getAdminProducts,
+  setProductAvailability,
+} from "../../api/admin";
+import type { AdminProduct } from "../../types/admin";
 import AdminProductForm from "../../components/admin/AdminProductForm";
 
 export default function AdminProducts() {
   const productsQuery = useQuery({
     queryKey: ["admin", "products"],
-    queryFn: () => getProducts(),
+    queryFn: getAdminProducts,
   });
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
@@ -24,7 +28,7 @@ export default function AdminProducts() {
   const [filter, setFilter] = useState<"all" | "available" | "unavailable">(
     "all",
   );
-  const [editing, setEditing] = useState<Product | null>(null);
+  const [editing, setEditing] = useState<AdminProduct | null>(null);
   const [creating, setCreating] = useState(false);
 
   const filteredProducts = useMemo(() => {
@@ -184,7 +188,7 @@ function ProductRow({
   product,
   onEdit,
 }: {
-  product: Product;
+  product: AdminProduct;
   onEdit: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -195,15 +199,12 @@ function ProductRow({
     queryClient.invalidateQueries({ queryKey: ["products"] });
   }
 
+  // One field, not the whole row. This used to call the full update with
+  // every field read back from the browser's copy, so flipping a switch
+  // could silently revert a name or a price that someone had changed since
+  // the list was loaded. (GC-007 · C2)
   const toggleMutation = useMutation({
-    mutationFn: (next: boolean) =>
-      updateProduct(product.id, {
-        name: product.name,
-        description: product.description ?? "",
-        price: product.price,
-        categoryId: product.categoryId,
-        isAvailable: next,
-      }),
+    mutationFn: (next: boolean) => setProductAvailability(product.id, next),
     onSuccess: invalidate,
     onError: () => setError("Could not update."),
   });

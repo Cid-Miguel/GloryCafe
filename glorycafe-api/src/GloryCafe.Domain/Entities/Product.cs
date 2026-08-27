@@ -28,6 +28,16 @@ public class Product : BaseEntity
     public string? ImageStorageKey { get; set; }
     public bool IsAvailable { get; set; } = true;
 
+    /// <summary>
+    /// PostgreSQL's own row version (the <c>xmin</c> system column), used
+    /// as a concurrency token. Not a column this project created and not
+    /// one it writes: the database bumps it on every UPDATE.
+    ///
+    /// It exists so that two people editing the same product cannot
+    /// silently overwrite each other. (GC-007 · C2)
+    /// </summary>
+    public uint Version { get; set; }
+
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
 }

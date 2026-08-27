@@ -7,12 +7,12 @@ import {
   updateProduct,
   uploadProductImage,
 } from "../../api/admin";
-import type { Category, Product } from "../../types/catalog";
-import type { ProductInput } from "../../types/admin";
+import type { Category } from "../../types/catalog";
+import type { AdminProduct, ProductInput } from "../../types/admin";
 import Modal from "./Modal";
 
 interface Props {
-  product: Product | null;
+  product: AdminProduct | null;
   categories: Category[];
   onClose: () => void;
 }
@@ -33,7 +33,7 @@ const EMPTY_FORM: FormState = {
   isAvailable: true,
 };
 
-function toFormState(product: Product | null, categories: Category[]): FormState {
+function toFormState(product: AdminProduct | null, categories: Category[]): FormState {
   if (product) {
     return {
       name: product.name,
@@ -73,6 +73,30 @@ export default function AdminProductForm({
 }: Props) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<FormState>(() => toFormState(product, categories));
+
+  /**
+   * The version this dialog saves against.
+   *
+   * Starts as the one captured when it opened, and advances whenever an
+   * action IN THIS DIALOG moves the row. Uploading a photo writes to the
+   * product, so without this the next save is refused with "someone else
+   * changed this product" — naming the person who is doing it.
+   *
+   * Optimistic concurrency has to be about what other people did. What
+   * this session did, this session knows about. (GC-007 · C2)
+   */
+  const [currentVersion, setCurrentVersion] = useState<number>(product?.version ?? 0);
+
+  /**
+   * Same idea as the version, for the same reason: what this dialog just
+   * did, this dialog should show. Reading `product.imageUrl` kept the
+   * preview and the "Remove image" button on the value captured when the
+   * modal opened, so a photo you had just uploaded did not appear until
+   * you closed and reopened.
+   */
+  const [currentImageUrl, setCurrentImageUrl] = useState<string | null>(
+    product?.imageUrl ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -84,7 +108,10 @@ export default function AdminProductForm({
   const saveMutation = useMutation({
     mutationFn: async (input: ProductInput) => {
       if (product) {
-        await updateProduct(product.id, input);
+        // The version this form was opened with. The server refuses the
+        // save if the row has moved on since, rather than quietly
+        // overwriting whoever moved it.
+        await updateProduct(product.id, { ...input, version: currentVersion });
         return product.id;
       }
       return await createProduct(input);
@@ -93,7 +120,16 @@ export default function AdminProductForm({
       invalidateProducts();
       onClose();
     },
-    onError: (err) => setError(translateError(err)),
+    onError: (err) => {
+      setError(translateError(err));
+      // A 409 means the list behind this dialog is stale too. Refreshing it
+      // does NOT touch the open form — replacing what someone has typed
+      // would be a worse outcome than the conflict — but it means closing
+      // and reopening shows the version that actually won.
+      if (err instanceof AxiosError && err.response?.status === 409) {
+        invalidateProducts();
+      }
+    },
   });
 
   const uploadMutation = useMutation({
@@ -101,7 +137,9 @@ export default function AdminProductForm({
       product
         ? uploadProductImage(product.id, file)
         : Promise.reject(new Error("Save the product before uploading an image.")),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      setCurrentVersion(result.version);
+      setCurrentImageUrl(result.imageUrl);
       invalidateProducts();
       queryClient.invalidateQueries({ queryKey: ["admin", "product", product?.id] });
     },
@@ -113,7 +151,11 @@ export default function AdminProductForm({
       product
         ? deleteProductImage(product.id)
         : Promise.reject(new Error("Save the product first.")),
-    onSuccess: invalidateProducts,
+    onSuccess: (result) => {
+      setCurrentVersion(result.version);
+      setCurrentImageUrl(result.imageUrl);
+      invalidateProducts();
+    },
     onError: (err) => setError(translateError(err)),
   });
 
@@ -238,9 +280,9 @@ export default function AdminProductForm({
               Image
             </p>
             <div className="flex items-center gap-3">
-              {product.imageUrl ? (
+              {currentImageUrl ? (
                 <img
-                  src={product.imageUrl}
+                  src={currentImageUrl}
                   alt={product.name}
                   className="h-16 w-16 rounded-md object-cover"
                 />
@@ -265,11 +307,11 @@ export default function AdminProductForm({
                 >
                   {uploadMutation.isPending
                     ? "Uploading…"
-                    : product.imageUrl
+                    : currentImageUrl
                       ? "Replace image"
                       : "Upload image"}
                 </button>
-                {product.imageUrl && (
+                {currentImageUrl && (
                   <button
                     type="button"
                     onClick={() => removeImageMutation.mutate()}

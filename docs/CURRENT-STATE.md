@@ -3,7 +3,8 @@
 Fecha: 2026-08-27
 Alcance: estado del proyecto tras la **Fase 2** y los sub-bloques hechos de la Fase 3 (purga
 documental, comando de administrador, tests de frontend, procedimiento de despliegue del
-frontend, seguimiento del pedido en vivo, pausa de pedidos y endurecimiento del login).
+frontend, seguimiento del pedido en vivo, pausa de pedidos, endurecimiento del login y
+concurrencia del catálogo).
 
 Reemplaza por completo la auditoría del 2026-08-08, que describía el proyecto antes de las
 Fases 1 y 2 y hoy estaría equivocada en casi todos sus puntos.
@@ -44,9 +45,16 @@ qué esa columna existe.
 .NET 10 LTS, SDK fijado en `global.json` (10.0.204). EF Core 10, Npgsql 10, PostgreSQL 18.
 Build limpio en Release con `-warnaserror`.
 
-8 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
+9 migraciones. La compuerta `has-pending-model-changes` está en verde y se ejecuta en CI.
 
-La última añade a `admin_users` el contador de fallos y la fecha de desbloqueo (S4). La anterior
+La última **no toca el esquema y está vacía a propósito**: mapea `xmin` —la columna de sistema
+que PostgreSQL ya mantiene en toda tabla— como token de concurrencia de productos (C2). El
+andamiaje generó `AddColumn<uint>(name: "xmin")`, que habría abortado el despliegue dentro de
+`release_command`: comprobado contra la base real, `ALTER TABLE ... ADD COLUMN xmin` responde
+*column name "xmin" conflicts with a system column name*. La migración existe solo para que el
+snapshot avance y la compuerta del CI siga en verde.
+
+La anterior añade a `admin_users` el contador de fallos y la fecha de desbloqueo (S4). Antes de esa
 añade `shop_settings`: una fila única, fijada a `Id = 1` por una restricción CHECK, con
 el estado de **pausa de pedidos**. Vive en la base y no en configuración ni en memoria porque
 configuración exigiría un redespliegue para pulsar un botón de pánico, y memoria significaría que
@@ -67,7 +75,7 @@ paquete inicial.
 
 ## 4. Tests — **Funciona**
 
-**339 tests en verde**: 291 de backend (80 unitarios, 6 de integración, 205 a nivel HTTP) y
+**351 tests en verde**: 303 de backend (80 unitarios, 6 de integración, 217 a nivel HTTP) y
 48 de frontend.
 
 Al empezar la Fase 1 eran 23, y ninguno tocaba HTTP, autenticación ni la máquina de estados.
@@ -82,16 +90,26 @@ moneda, qué palabra ve el cliente para cada estado de su pedido, y qué se le d
 cafetería no está tomando pedidos. El primer suite encontró un bug real: un producto renombrado
 conservaba el nombre viejo en el carrito porque `reconcile` calculaba el nuevo y lo descartaba.
 
-**Los tests de 3E, 3F y 3G se validaron rompiendo el código a propósito**, uno por uno: publicar a
+**Los tests de 3E a 3H se validaron rompiendo el código a propósito**, uno por uno: publicar a
 `Clients.All` en vez de al grupo, quitar el `try/catch` de la notificación, quitar el convertidor
 de enums de SignalR, quitar el tope de suscripciones, desactivar la compuerta de pausa, hacer que
 `isAcceptingOrders` ignore la pausa, dejar que reanudar conserve el motivo anterior, hacer que el
 banner recalcule el estado en vez de confiar en el servidor, devolver la clave de error vacía, y
 volver a buscar los errores por coincidencia exacta, dejar entrar a una cuenta bloqueada, no
-reiniciar el contador tras un acceso correcto, y quitar la guarda de CORS. Todos se pusieron
+reiniciar el contador tras un acceso correcto, quitar la guarda de CORS, quitar el token de
+concurrencia, y hacer que el interruptor de disponibilidad volviera a escribir la fila entera.
+Todos se pusieron
 rojos, y cada uno por su motivo — no por un timeout genérico.
 
-**Y un defecto que ninguna mutación podía encontrar, porque el test que faltaba no existía.** La
+**Dos defectos que ninguna mutación podía encontrar, porque el test que faltaba no existía.**
+La revisión de 3H encontró que el formulario de edición **se daba un 409 a sí mismo**: la imagen
+vive en la fila del producto, así que subirla mueve `xmin`, y el modal seguía con la versión que
+capturó al abrirse. La secuencia más normal del mundo —abrir un producto, añadir la foto, corregir
+el precio, guardar— respondía "alguien más cambió este producto", nombrando a quien lo estaba
+haciendo. Las operaciones de imagen devuelven ahora la versión que ellas mismas produjeron, y el
+modal la adopta; la concurrencia optimista tiene que ser sobre lo que hicieron **otros**.
+
+ La
 revisión de 3G vio que un bloqueo expirado no reiniciaba el contador: se dejaba en diez, así que
 el primer error tras esperar los quince minutos subía a once y volvía a bloquear al instante — un
 dueño que espera, se equivoca una vez y queda fuera otra vez, indefinidamente. Los tests cubrían
@@ -171,6 +189,7 @@ código ni pasando tests, se cierra ejecutando el artefacto.**
 | I8 | 2D | Serilog en JSON, Sentry, identificador de traza en cada respuesta. |
 | I1 | 1C y 2E | `/health` con comprobación de base de datos y zona horaria, y CI en cada push. |
 | I10 | 2F | `strict` + `noUncheckedIndexedAccess`, y el panel de administración diferido. |
+| C2 | 3H | `xmin` como token de concurrencia en productos: una edición construida sobre una versión que otro ya reemplazó responde **409** en vez de pisarla. Y el interruptor de disponibilidad tiene su propio `PATCH .../availability`, que toca un campo — antes mandaba la fila entera desde lo que el navegador tuviera cacheado. |
 | S4 | 3G | Bloqueo de cuenta tras 10 fallos seguidos (15 min), y hash señuelo para que un correo inexistente cueste el mismo BCrypt que uno real. El bloqueo responde **423**, no 429: el limitador de tasa ya usa 429 y se despeja en un minuto. |
 | C9 | 3E | Hub anónimo `/hubs/order-status`, separado del de admin. La autorización es el token del pedido, igual que en `GET /api/orders/{token}`; el grupo se nombra por el **hash** del token, no por el token. La notificación sale después del commit y en best-effort. Cuatro tests validados por mutación. |
 
@@ -185,7 +204,6 @@ Verificado en contenedor: **cero apariciones** de cualquiera de las dos en el lo
 | ID | Estado |
 |---|---|
 | S2 | JWT en `localStorage` vía `persist`, sin refresh ni revocación. Fase 3. |
-| C2 | Sin token de concurrencia. El toggle de disponibilidad sigue pisando ediciones concurrentes. Fase 3. |
 | C5 | Sin paginación en ningún endpoint. Fase 3. |
 | C4 | `GET /api/products` no filtra `IsAvailable`. Cosmético: el servidor **ya rechaza** productos no disponibles al ordenar. |
 | C11 | `OrderStatus.Paid` inalcanzable. Se resuelve **con** Stripe, no antes. |
@@ -228,6 +246,27 @@ viva es `docs/tasks/008-first-deployment.md`.
 - **El tiempo real no se ha ejercitado contra un despliegue.** Los tests del hub usan long
   polling contra el TestServer, que no habla WebSockets sin plumbing extra; en producción el
   transporte será WebSocket a través del proxy de Fly. Misma categoría que la sección 9.
+
+**El bloqueo de login y la concurrencia del catálogo quedaron verificados a mano el 2026-08-27**,
+y la primera prueba salió mal de una forma instructiva. Fallar diez veces seguidas desde el
+navegador **no bloquea la cuenta**: el limitador de tasa corta a los cinco por minuto y por IP, y
+los intentos siguientes ni siquiera llegan al handler, así que el contador se queda en cinco. Lo
+que se ve es un 429 que dice "espera un minuto", no el 423.
+
+Medido después contra la aplicación corriendo: cinco fallos → 401 y contador en 5; el sexto →
+429; tras esperar la ventana, el décimo fallo acumulado → **423 con `LockedOutUntil` a +15 min**,
+y la contraseña correcta rechazada. El mecanismo funciona; lo que no era cierto era la instrucción
+de cómo alcanzarlo.
+
+**Los tests no podían ver esto**: el fixture pone `RateLimiting__LoginPerMinute = 100000` para que
+la suite no se ahogue a sí misma, así que ejercita el bloqueo con el limitador apagado y nunca
+observa cómo se componen los dos. Está documentado en `RUNBOOK.md` § Rotar credenciales, con la
+tabla de qué respuesta significa qué.
+
+También se comprobaron a mano las dos mitades de C2: dos pestañas sobre el mismo producto dan
+**409** al segundo que guarda y el trabajo del primero sobrevive; y editar un precio y luego
+pulsar el interruptor de disponibilidad desde la lista sin recargar **ya no revierte el precio**,
+que era el defecto de todos los días.
 
 **La pausa sí quedó verificada a mano el 2026-08-26**, y era la mitad que ningún test podía
 cubrir: se pausó desde el panel con un motivo, se comprobó que el checkout se bloqueaba, se
@@ -294,7 +333,7 @@ archivó — todo su contenido salvo S3 estaba entregado — y lo único vivo de
 | 1 | Repositorio | Funciona |
 | 2 | Backend | Funciona |
 | 3 | Frontend | Funciona |
-| 4 | Tests | Funciona (339: 291 backend + 48 frontend) |
+| 4 | Tests | Funciona (351: 303 backend + 48 frontend) |
 | 5 | CI | Funciona |
 | 6 | Defectos que solo aparecieron al ejecutar | Tres, con dos guardas permanentes |
 | 7 | Hallazgos P0 | Cerrados (11 de 12; S3 es compuerta de despliegue) |
@@ -326,9 +365,12 @@ realmente alcanzable— están enumeradas en `RUNBOOK.md` § "Desplegar el front
 crear el primer administrador (`create-admin`, ver `RUNBOOK.md`), los tests de frontend y el
 **seguimiento del pedido en vivo** (C9, sección 7).
 
-Queda: los hallazgos P1 que siguen en la sección 8 — token de concurrencia (C2) y paginación
-(C5) — y la línea de "hoy: N pedidos / $X" en el tablero, que es media hora y el dueño sí la va
-a mirar.
+Queda: la paginación (C5), la línea de "hoy: N pedidos / $X" en el tablero —media hora, y es lo
+que el dueño va a mirar de verdad— y S2, que es el más grande de los que quedan.
+
+**C4 quedó destrabado sin hacerse.** No podía filtrar productos no disponibles del endpoint
+público mientras el panel lo consumía; ahora el panel tiene su propia consulta y el filtro es un
+`Where` cuando se quiera.
 
 **Con dominio** — Resend, las imágenes fuera de `r2.dev`, el `AllowedHosts` real y el SEO de la
 Fase 3: hoy el enlace en Instagram, que es el canal real del negocio, renderiza una tarjeta vacía.

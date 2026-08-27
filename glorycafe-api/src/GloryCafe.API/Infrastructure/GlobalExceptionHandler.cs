@@ -89,6 +89,12 @@ public class GlobalExceptionHandler : IExceptionHandler
                     Detail = ex.Message
                 });
 
+            case ConcurrencyException:
+                return (StatusCodes.Status409Conflict, "Changed by someone else", new ProblemDetails
+                {
+                    Detail = ex.Message
+                });
+
             case ConflictException:
                 return (StatusCodes.Status409Conflict, "Conflict", new ProblemDetails
                 {

@@ -39,6 +39,23 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand>
         product.Price = request.Price;
         product.IsAvailable = request.IsAvailable;
 
-        await _db.SaveChangesAsync(cancellationToken);
+        // ORIGINAL value, not current. EF puts the original into the
+        // UPDATE's WHERE clause; assigning the property normally would set
+        // the current value, which it would try to WRITE to a column
+        // PostgreSQL owns — and compare against nothing. The distinction is
+        // the whole mechanism. (GC-007 · C2)
+        _db.Entry(product).Property(p => p.Version).OriginalValue = request.Version;
+
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Zero rows matched the version the editor was working from, so
+            // someone saved in between. Refusing is the point: the
+            // alternative is this request quietly reverting their work.
+            throw new ConcurrencyException("product");
+        }
     }
 }

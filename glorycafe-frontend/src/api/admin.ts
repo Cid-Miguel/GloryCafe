@@ -8,7 +8,10 @@ import type {
   OrderPause,
   OrderPauseInput,
   OrderStatus,
+  AdminProduct,
+  ProductImageResult,
   ProductInput,
+  ProductUpdateInput,
 } from "../types/admin";
 
 export async function adminLogin(
@@ -71,33 +74,63 @@ export async function createProduct(input: ProductInput): Promise<number> {
   return data.id;
 }
 
+/**
+ * The catalogue for the panel. Deliberately NOT the public endpoint: this
+ * one carries the row version, and keeping them apart is what lets the
+ * public one start hiding unavailable products without blinding the panel.
+ */
+export async function getAdminProducts(): Promise<AdminProduct[]> {
+  const { data } = await apiClient.get<AdminProduct[]>("/api/admin/products");
+  return data;
+}
+
+/** Refused with 409 if someone saved since `input.version` was read. */
 export async function updateProduct(
   id: number,
-  input: ProductInput,
+  input: ProductUpdateInput,
 ): Promise<void> {
   await apiClient.put(`/api/admin/products/${id}`, input);
+}
+
+/**
+ * The switch on the list. One field, so it cannot revert a name or a price
+ * the way the full update used to when the browser's copy was stale.
+ */
+export async function setProductAvailability(
+  id: number,
+  isAvailable: boolean,
+): Promise<boolean> {
+  const { data } = await apiClient.patch<{ isAvailable: boolean }>(
+    `/api/admin/products/${id}/availability`,
+    { isAvailable },
+  );
+  return data.isAvailable;
 }
 
 export async function deleteProduct(id: number): Promise<void> {
   await apiClient.delete(`/api/admin/products/${id}`);
 }
 
+/** Returns the new image URL and the row version the upload produced. */
 export async function uploadProductImage(
   id: number,
   file: File,
-): Promise<string> {
+): Promise<ProductImageResult> {
   const formData = new FormData();
   formData.append("file", file);
-  const { data } = await apiClient.post<{ imageUrl: string }>(
+  const { data } = await apiClient.post<ProductImageResult>(
     `/api/admin/products/${id}/image`,
     formData,
     { headers: { "Content-Type": "multipart/form-data" } },
   );
-  return data.imageUrl;
+  return data;
 }
 
-export async function deleteProductImage(id: number): Promise<void> {
-  await apiClient.delete(`/api/admin/products/${id}/image`);
+export async function deleteProductImage(id: number): Promise<ProductImageResult> {
+  const { data } = await apiClient.delete<ProductImageResult>(
+    `/api/admin/products/${id}/image`,
+  );
+  return data;
 }
 
 // ── Categories ─────────────────────────────────────────────────────────

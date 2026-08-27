@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GloryCafe.Application.Admin.Products.Commands.SetProductImage;
 
-public class SetProductImageCommandHandler : IRequestHandler<SetProductImageCommand>
+public class SetProductImageCommandHandler : IRequestHandler<SetProductImageCommand, uint>
 {
     private readonly IApplicationDbContext _db;
     private readonly IFileStorage _fileStorage;
@@ -17,7 +17,7 @@ public class SetProductImageCommandHandler : IRequestHandler<SetProductImageComm
         _fileStorage = fileStorage;
     }
 
-    public async Task Handle(SetProductImageCommand request, CancellationToken cancellationToken)
+    public async Task<uint> Handle(SetProductImageCommand request, CancellationToken cancellationToken)
     {
         var product = await _db.Products
             .FirstOrDefaultAsync(p => p.Id == request.ProductId, cancellationToken);
@@ -34,5 +34,10 @@ public class SetProductImageCommandHandler : IRequestHandler<SetProductImageComm
         // product pointing at an object that no longer exists.
         if (!string.IsNullOrWhiteSpace(previousKey) && previousKey != product.ImageStorageKey)
             await _fileStorage.DeleteAsync(previousKey, cancellationToken);
+
+        // Read after saving: PostgreSQL bumped xmin during the UPDATE and
+        // EF refreshed the tracked entity, so this is the version the
+        // caller now has to save against.
+        return product.Version;
     }
 }
